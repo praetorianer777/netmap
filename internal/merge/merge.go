@@ -3,7 +3,8 @@
 // graph merges into it; every other element becomes a new one.
 //
 // Merging happens in two steps so that the changes can be shown before they
-// are made: Compute works out a Plan without touching the graph, and Apply
+// are made: Compute works out a Plan without touching the graph, Plan.Preview
+// describes it with old and new values for a person to check, and Apply
 // carries it out.
 package merge
 
