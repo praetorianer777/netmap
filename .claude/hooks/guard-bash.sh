@@ -3,8 +3,11 @@ source "$(dirname "$0")/lib.sh"
 cmd=$(jq -r '.tool_input.command // empty')
 b=$(branch)
 
+# Merging is allowed only through GitHub auto-merge, which waits for the
+# required checks on main; squash keeps the PR body as the commit message.
 if [[ $cmd =~ gh[[:space:]]+pr[[:space:]]+merge ]]; then
-  deny "A person merges pull requests, not the agent."
+  [[ $cmd =~ --auto && $cmd =~ --squash && ! $cmd =~ --admin ]] ||
+    deny "Merge only with 'gh pr merge <n> --auto --squash' so GitHub waits for green CI; never --admin."
 fi
 if [[ $cmd =~ git[[:space:]]+push ]]; then
   if [[ $cmd =~ (^|[[:space:]:+])(main|master)([[:space:]]|$) || $b == main || $b == master ]]; then
