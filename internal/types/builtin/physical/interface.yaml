@@ -19,6 +19,8 @@ types:
       - name: enabled
         description: Whether the interface is administratively up.
         type: boolean
+      - name: oper-state
+        description: Operational state as the device reports it, such as up, down, lowerlayerdown or unknown.
       - name: description
         description: Free text the operator configured on the interface.
       - name: kind
