@@ -1,0 +1,528 @@
+// Package merge merges an imported fragment into the graph. A fragment
+// element whose type and identity key match an element already in the
+// graph merges into it; every other element becomes a new one.
+//
+// Merging happens in two steps so that the changes can be shown before they
+// are made: Compute works out a Plan without touching the graph, and Apply
+// carries it out.
+package merge
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/praetorianer777/netmap/internal/graph"
+	"github.com/praetorianer777/netmap/internal/importer"
+	"github.com/praetorianer777/netmap/internal/types"
+)
+
+var (
+	// ErrAmbiguous reports a fragment element whose identity matches more
+	// than one element of the graph.
+	ErrAmbiguous = errors.New("identity matches several elements")
+	// ErrDuplicateIdentity reports two elements of one fragment that have
+	// the same type and identity.
+	ErrDuplicateIdentity = errors.New("identity given twice in fragment")
+	// ErrNoIdentity reports a fragment element that carries no value for an
+	// attribute of its type's identity key.
+	ErrNoIdentity = errors.New("no value for identity attribute")
+	// ErrEndsDiffer reports a fragment link that matches a link of the
+	// graph whose ends are other nodes.
+	ErrEndsDiffer = errors.New("link ends differ from matched link")
+	// ErrStale reports a plan that no longer fits the graph, because the
+	// graph changed after the plan was computed.
+	ErrStale = errors.New("plan does not fit the graph")
+)
+
+// Plan lists the changes that merging a fragment makes to a graph. It
+// holds graph IDs only, except for From, which names the fragment element
+// a change comes from.
+type Plan struct {
+	Nodes     []NodeChange
+	Links     []LinkChange
+	RidesOver []RidesOver
+	// IDs maps each fragment ID to the graph ID its element merges into or
+	// is added as.
+	IDs map[graph.ID]graph.ID
+}
+
+// NodeChange is a node that merging adds or changes.
+type NodeChange struct {
+	// From is the node's ID in the fragment.
+	From graph.ID
+	// New is true when the node is added, and false when the fragment node
+	// matched Node in the graph.
+	New  bool
+	Node graph.Node
+	// Attrs are the initial values of a new node, or the values to set on
+	// a matched one. Values the matched node already holds with the same
+	// source are left out.
+	Attrs []graph.AttrValue
+}
+
+// LinkChange is a link that merging adds or changes. Its fields mean what
+// they mean in NodeChange; Link.A and Link.B are graph IDs.
+type LinkChange struct {
+	From  graph.ID
+	New   bool
+	Link  graph.Link
+	Attrs []graph.AttrValue
+}
+
+// RidesOver is a rides-over relation between graph elements that merging
+// adds.
+type RidesOver struct {
+	Upper, Lower graph.ID
+}
+
+// Empty reports whether applying p would change nothing.
+func (p Plan) Empty() bool {
+	return len(p.RidesOver) == 0 &&
+		!slices.ContainsFunc(p.Nodes, func(c NodeChange) bool { return c.New || len(c.Attrs) > 0 }) &&
+		!slices.ContainsFunc(p.Links, func(c LinkChange) bool { return c.New || len(c.Attrs) > 0 })
+}
+
+// Compute works out how frag merges into g, whose types reg defines,
+// without changing g.
+//
+// A fragment node matches a graph node of the same type when, for every
+// attribute of the type's identity key, a value the fragment gives (in
+// either state) equals a value the graph node holds (in either state).
+// Values are compared exactly. Links match the same way among links, and a
+// matched link must connect the nodes the fragment link's ends merge into.
+//
+// A fragment element that matches nothing becomes a new element whose ID
+// is derived from its type and identity values, such as "router:core1";
+// see NewID. For an identity attribute the fragment gives in both states,
+// the value listed first in the fragment is used.
+//
+// Compute checks everything Apply would check: types, attribute names,
+// values, states and sources, required attributes of new elements, link
+// ends and rides-over cycles. It returns an error, and no plan, when a
+// check fails, when a fragment element matches more than one graph element
+// (ErrAmbiguous), when two fragment elements of one type share their
+// identity (ErrDuplicateIdentity), or when a fragment element lacks a value
+// for an identity attribute (ErrNoIdentity).
+func Compute(g *graph.Graph, reg *types.Registry, frag importer.Fragment) (Plan, error) {
+	c := &computer{
+		g:       g,
+		reg:     reg,
+		p:       Plan{IDs: map[graph.ID]graph.ID{}},
+		taken:   map[graph.ID]bool{},
+		seen:    map[graph.ID]bool{},
+		planned: map[string][]planned{},
+	}
+	for _, e := range frag.Nodes {
+		if err := c.node(e); err != nil {
+			return Plan{}, err
+		}
+	}
+	for _, e := range frag.Links {
+		if err := c.link(e); err != nil {
+			return Plan{}, err
+		}
+	}
+	for _, r := range frag.RidesOver {
+		if err := c.ride(r); err != nil {
+			return Plan{}, err
+		}
+	}
+	return c.p, nil
+}
+
+type computer struct {
+	g     *graph.Graph
+	reg   *types.Registry
+	p     Plan
+	taken map[graph.ID]bool
+	seen  map[graph.ID]bool
+	// planned lists, per type, the identities of the fragment elements
+	// handled so far, to find duplicates within the fragment.
+	planned map[string][]planned
+}
+
+type planned struct {
+	from graph.ID
+	id   identity
+}
+
+// identity holds, per identity attribute, the values an element carries in
+// either state.
+type identity map[string][]string
+
+func (a identity) shares(b identity) bool {
+	for k, vs := range a {
+		if !slices.ContainsFunc(vs, func(v string) bool { return slices.Contains(b[k], v) }) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *computer) fragmentID(id graph.ID) error {
+	if id == "" {
+		return fmt.Errorf("fragment element: %w", graph.ErrEmptyID)
+	}
+	if c.seen[id] {
+		return fmt.Errorf("fragment element %q: %w", id, graph.ErrDuplicateID)
+	}
+	c.seen[id] = true
+	return nil
+}
+
+func (c *computer) node(e importer.NodeEntry) error {
+	n := e.Node
+	if err := c.fragmentID(n.ID); err != nil {
+		return err
+	}
+	t, ok := c.reg.NodeType(n.Type)
+	if !ok {
+		return fmt.Errorf("fragment node %q: %w: no node type %q", n.ID, graph.ErrUndefinedType, n.Type)
+	}
+	match, id, err := c.match(n.ID, t, e.Attrs, c.nodesOfType(t.Name))
+	if err != nil {
+		return err
+	}
+	if match == "" {
+		if err := c.checkNew(n.ID, t, n.Layer, e.Attrs); err != nil {
+			return err
+		}
+		n.ID = c.newID(t, id)
+		c.p.IDs[e.Node.ID] = n.ID
+		c.p.Nodes = append(c.p.Nodes, NodeChange{From: e.Node.ID, New: true, Node: n, Attrs: slices.Clone(e.Attrs)})
+		return nil
+	}
+	existing, _ := c.g.Node(match)
+	c.p.IDs[n.ID] = match
+	c.p.Nodes = append(c.p.Nodes, NodeChange{From: n.ID, Node: existing, Attrs: c.changed(match, e.Attrs)})
+	return nil
+}
+
+func (c *computer) link(e importer.LinkEntry) error {
+	l := e.Link
+	if err := c.fragmentID(l.ID); err != nil {
+		return err
+	}
+	t, ok := c.reg.LinkType(l.Type)
+	if !ok {
+		return fmt.Errorf("fragment link %q: %w: no link type %q", l.ID, graph.ErrUndefinedType, l.Type)
+	}
+	for _, end := range []*graph.ID{&l.A, &l.B} {
+		mapped, ok := c.nodeID(*end)
+		if !ok {
+			return fmt.Errorf("fragment link %q: %w: %q is no node of the fragment", l.ID, graph.ErrUnknownNode, *end)
+		}
+		*end = mapped
+	}
+	match, id, err := c.match(l.ID, t, e.Attrs, c.linksOfType(t.Name))
+	if err != nil {
+		return err
+	}
+	if match == "" {
+		if err := c.checkNew(l.ID, t, l.Layer, e.Attrs); err != nil {
+			return err
+		}
+		l.ID = c.newID(t, id)
+		c.p.IDs[e.Link.ID] = l.ID
+		c.p.Links = append(c.p.Links, LinkChange{From: e.Link.ID, New: true, Link: l, Attrs: slices.Clone(e.Attrs)})
+		return nil
+	}
+	existing, _ := c.g.Link(match)
+	if existing.A != l.A || existing.B != l.B {
+		return fmt.Errorf("fragment link %q matches %q: %w: fragment connects %q and %q, graph connects %q and %q",
+			l.ID, match, ErrEndsDiffer, l.A, l.B, existing.A, existing.B)
+	}
+	c.p.IDs[l.ID] = match
+	c.p.Links = append(c.p.Links, LinkChange{From: l.ID, Link: existing, Attrs: c.changed(match, e.Attrs)})
+	return nil
+}
+
+func (c *computer) nodeID(from graph.ID) (graph.ID, bool) {
+	for _, n := range c.p.Nodes {
+		if n.From == from {
+			return n.Node.ID, true
+		}
+	}
+	return "", false
+}
+
+func (c *computer) ride(r importer.RidesOver) error {
+	upper, ok := c.p.IDs[r.Upper]
+	if !ok {
+		return fmt.Errorf("fragment rides-over %q over %q: %w: %q", r.Upper, r.Lower, graph.ErrUnknownElement, r.Upper)
+	}
+	lower, ok := c.p.IDs[r.Lower]
+	if !ok {
+		return fmt.Errorf("fragment rides-over %q over %q: %w: %q", r.Upper, r.Lower, graph.ErrUnknownElement, r.Lower)
+	}
+	if slices.Contains(c.over(upper), lower) {
+		return nil
+	}
+	if c.reaches(lower, upper) {
+		return fmt.Errorf("fragment rides-over %q over %q: %w", r.Upper, r.Lower, graph.ErrCycle)
+	}
+	c.p.RidesOver = append(c.p.RidesOver, RidesOver{upper, lower})
+	return nil
+}
+
+// over returns what id rides over directly, in the graph or in the plan.
+func (c *computer) over(id graph.ID) []graph.ID {
+	out := c.g.RidesOver(id)
+	for _, r := range c.p.RidesOver {
+		if r.Upper == id {
+			out = append(out, r.Lower)
+		}
+	}
+	return out
+}
+
+func (c *computer) reaches(from, to graph.ID) bool {
+	seen := map[graph.ID]bool{}
+	stack := []graph.ID{from}
+	for len(stack) > 0 {
+		id := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if id == to {
+			return true
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		stack = append(stack, c.over(id)...)
+	}
+	return false
+}
+
+func (c *computer) nodesOfType(name string) []graph.ID {
+	var out []graph.ID
+	for _, n := range c.g.Nodes() {
+		if n.Type == name {
+			out = append(out, n.ID)
+		}
+	}
+	return out
+}
+
+func (c *computer) linksOfType(name string) []graph.ID {
+	var out []graph.ID
+	for _, l := range c.g.Links() {
+		if l.Type == name {
+			out = append(out, l.ID)
+		}
+	}
+	return out
+}
+
+// match checks attrs and returns the graph element among candidates that
+// the fragment element from matches, or "" if none does, together with the
+// fragment element's identity.
+func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, candidates []graph.ID) (graph.ID, identity, error) {
+	if err := c.checkAttrs(from, t, attrs); err != nil {
+		return "", nil, err
+	}
+	id := identity{}
+	for _, a := range attrs {
+		if slices.Contains(t.Identity, a.Name) {
+			id[a.Name] = append(id[a.Name], a.Value)
+		}
+	}
+	for _, k := range t.Identity {
+		if len(id[k]) == 0 {
+			return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %q", from, t.Name, ErrNoIdentity, k)
+		}
+	}
+	for _, p := range c.planned[t.Name] {
+		if p.id.shares(id) {
+			return "", nil, fmt.Errorf("fragment elements %q and %q of type %q: %w", p.from, from, t.Name, ErrDuplicateIdentity)
+		}
+	}
+	c.planned[t.Name] = append(c.planned[t.Name], planned{from, id})
+	var matches []graph.ID
+	for _, cand := range candidates {
+		if id.shares(c.graphIdentity(cand, t.Identity)) {
+			matches = append(matches, cand)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return "", id, nil
+	case 1:
+		return matches[0], id, nil
+	}
+	return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrAmbiguous, quoteAll(matches))
+}
+
+func (c *computer) graphIdentity(id graph.ID, keys []string) identity {
+	out := identity{}
+	for _, k := range keys {
+		for _, s := range []graph.State{graph.Intended, graph.Observed} {
+			if v, ok := c.g.Attr(id, s, k); ok {
+				out[k] = append(out[k], v.Value)
+			}
+		}
+	}
+	return out
+}
+
+func (c *computer) checkAttrs(from graph.ID, t types.Type, attrs []graph.AttrValue) error {
+	given := map[graph.AttrValue]bool{}
+	for _, a := range attrs {
+		if a.State != graph.Intended && a.State != graph.Observed {
+			return fmt.Errorf("attribute %q of fragment element %q: %w: %q", a.Name, from, graph.ErrInvalidState, a.State)
+		}
+		if a.Source == "" {
+			return fmt.Errorf("attribute %q of fragment element %q: %w", a.Name, from, graph.ErrNoSource)
+		}
+		check, ok := c.reg.AttrCheck(t.Name, a.Name)
+		if !ok {
+			return fmt.Errorf("attribute %q of fragment element %q: %w: type %q does not declare it", a.Name, from, graph.ErrUndeclaredAttribute, t.Name)
+		}
+		if err := check(a.Value); err != nil {
+			return fmt.Errorf("attribute %q of fragment element %q: %w: %w", a.Name, from, graph.ErrInvalidValue, err)
+		}
+		k := graph.AttrValue{Name: a.Name, State: a.State}
+		if given[k] {
+			return fmt.Errorf("attribute %q of fragment element %q: %w: %s", a.Name, from, graph.ErrDuplicateValue, a.State)
+		}
+		given[k] = true
+	}
+	return nil
+}
+
+func (c *computer) checkNew(from graph.ID, t types.Type, layer graph.Layer, attrs []graph.AttrValue) error {
+	if !layer.Valid() {
+		return fmt.Errorf("fragment element %q: %w: %q", from, graph.ErrInvalidLayer, layer)
+	}
+	for _, name := range c.reg.Required(t.Name) {
+		if !slices.ContainsFunc(attrs, func(a graph.AttrValue) bool { return a.Name == name }) {
+			return fmt.Errorf("fragment element %q: %w: %q of type %q", from, graph.ErrMissingRequired, name, t.Name)
+		}
+	}
+	return nil
+}
+
+// changed returns the values of attrs that differ in value or source from
+// what the graph element id holds.
+func (c *computer) changed(id graph.ID, attrs []graph.AttrValue) []graph.AttrValue {
+	var out []graph.AttrValue
+	for _, a := range attrs {
+		if v, ok := c.g.Attr(id, a.State, a.Name); ok && v.Value == a.Value && v.Source == a.Source {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+func (c *computer) newID(t types.Type, id identity) graph.ID {
+	values := make([]string, len(t.Identity))
+	for i, k := range t.Identity {
+		values[i] = id[k][0]
+	}
+	base := NewID(t.Name, values...)
+	for n := 1; ; n++ {
+		cand := base
+		if n > 1 {
+			cand = graph.ID(string(base) + "#" + strconv.Itoa(n))
+		}
+		_, isNode := c.g.Node(cand)
+		_, isLink := c.g.Link(cand)
+		if !isNode && !isLink && !c.taken[cand] {
+			c.taken[cand] = true
+			return cand
+		}
+	}
+}
+
+// NewID returns the ID Compute gives a new element of type typeName whose
+// identity attributes have the given values, in the order the type names
+// them: the type name, a colon and the values joined by slashes, each part
+// query-escaped, such as "router:core1" or
+// "ethernet-link:core1/eth0/core2/eth0". Escaping keeps colons and slashes
+// inside names from making two identities look alike. When that ID is
+// already taken in the graph, Compute appends "#2", "#3" and so on; "#"
+// never occurs unescaped in NewID's result.
+func NewID(typeName string, values ...string) graph.ID {
+	parts := make([]string, len(values))
+	for i, v := range values {
+		parts[i] = url.QueryEscape(v)
+	}
+	return graph.ID(url.QueryEscape(typeName) + ":" + strings.Join(parts, "/"))
+}
+
+// Apply makes the changes p lists in g: first the nodes, then the links,
+// then the rides-over relations, each in fragment order. A new element is
+// added with its values in one change; a matched one gets its values
+// through SetAttr.
+//
+// p must come from Compute on g with no change to g in between. Apply
+// first checks that every element p adds is still absent and every element
+// p changes still present, and returns ErrStale without changing g if not.
+// An error after that, which only a change to g since Compute can cause,
+// leaves the changes made so far in g, because the graph has no rollback;
+// the error names the step that failed.
+func Apply(g *graph.Graph, p Plan) error {
+	for _, n := range p.Nodes {
+		if err := present(g, n.Node.ID, !n.New); err != nil {
+			return err
+		}
+	}
+	for _, l := range p.Links {
+		if err := present(g, l.Link.ID, !l.New); err != nil {
+			return err
+		}
+	}
+	for _, n := range p.Nodes {
+		if err := apply(g, n.New, n.Node.ID, n.Attrs, func() error { return g.AddNode(n.Node, n.Attrs...) }); err != nil {
+			return fmt.Errorf("apply node %q (fragment %q): %w", n.Node.ID, n.From, err)
+		}
+	}
+	for _, l := range p.Links {
+		if err := apply(g, l.New, l.Link.ID, l.Attrs, func() error { return g.AddLink(l.Link, l.Attrs...) }); err != nil {
+			return fmt.Errorf("apply link %q (fragment %q): %w", l.Link.ID, l.From, err)
+		}
+	}
+	for _, r := range p.RidesOver {
+		if err := g.AddRidesOver(r.Upper, r.Lower); err != nil {
+			return fmt.Errorf("apply rides-over: %w", err)
+		}
+	}
+	return nil
+}
+
+func present(g *graph.Graph, id graph.ID, want bool) error {
+	_, isNode := g.Node(id)
+	_, isLink := g.Link(id)
+	if (isNode || isLink) != want {
+		if want {
+			return fmt.Errorf("%w: %q is gone", ErrStale, id)
+		}
+		return fmt.Errorf("%w: %q is taken", ErrStale, id)
+	}
+	return nil
+}
+
+func apply(g *graph.Graph, isNew bool, id graph.ID, attrs []graph.AttrValue, add func() error) error {
+	if isNew {
+		return add()
+	}
+	for _, a := range attrs {
+		if err := g.SetAttr(id, a.State, a.Name, a.Value, a.Source); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func quoteAll(ids []graph.ID) string {
+	q := make([]string, len(ids))
+	for i, id := range ids {
+		q[i] = strconv.Quote(string(id))
+	}
+	return strings.Join(q, ", ")
+}
