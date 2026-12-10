@@ -1,0 +1,140 @@
+package graph
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+// Level is the rank of a location in the hierarchy region > site >
+// building > room > rack.
+type Level string
+
+const (
+	Region   Level = "region"
+	Site     Level = "site"
+	Building Level = "building"
+	Room     Level = "room"
+	Rack     Level = "rack"
+)
+
+var levels = []Level{Region, Site, Building, Room, Rack}
+
+var (
+	// ErrInvalidLevel reports a location level that is missing or not one of
+	// Levels.
+	ErrInvalidLevel = errors.New("invalid level")
+	// ErrInvalidParent reports a location whose parent is not exactly one
+	// level above it, or a region with a parent.
+	ErrInvalidParent = errors.New("invalid parent")
+	// ErrUnknownLocation reports an identifier that is not a location in the
+	// graph.
+	ErrUnknownLocation = errors.New("unknown location")
+)
+
+// Levels returns all location levels, outermost first.
+func Levels() []Level { return slices.Clone(levels) }
+
+// Valid reports whether l is one of Levels.
+func (l Level) Valid() bool { return slices.Contains(levels, l) }
+
+// Location is a place where nodes stand. Locations have their own
+// namespace: a location may carry the same ID as a node or link.
+type Location struct {
+	ID    ID
+	Level Level
+	// Parent is the location one level above, such as the site of a
+	// building. A region has no parent.
+	Parent ID
+}
+
+// AddLocation stores loc. It stores nothing and returns ErrEmptyID or
+// ErrDuplicateID when loc's identifier is empty or taken by another
+// location, ErrInvalidLevel when loc has no level or an unknown one,
+// ErrUnknownLocation when its parent is not a location in the graph, or
+// ErrInvalidParent when a region has a parent or another level lacks a
+// parent exactly one level above it.
+func (g *Graph) AddLocation(loc Location) error {
+	if loc.ID == "" {
+		return fmt.Errorf("location: %w", ErrEmptyID)
+	}
+	if _, ok := g.locations[loc.ID]; ok {
+		return fmt.Errorf("location %q: %w", loc.ID, ErrDuplicateID)
+	}
+	i := slices.Index(levels, loc.Level)
+	if i < 0 {
+		return fmt.Errorf("location %q: %w: %q", loc.ID, ErrInvalidLevel, loc.Level)
+	}
+	if i == 0 {
+		if loc.Parent != "" {
+			return fmt.Errorf("location %q: %w: a region has no parent", loc.ID, ErrInvalidParent)
+		}
+	} else {
+		if loc.Parent == "" {
+			return fmt.Errorf("location %q: %w: a %s needs a %s", loc.ID, ErrInvalidParent, loc.Level, levels[i-1])
+		}
+		parent, ok := g.locations[loc.Parent]
+		if !ok {
+			return fmt.Errorf("location %q: %w: %q", loc.ID, ErrUnknownLocation, loc.Parent)
+		}
+		if parent.Level != levels[i-1] {
+			return fmt.Errorf("location %q: %w: a %s belongs in a %s, not in %s %q",
+				loc.ID, ErrInvalidParent, loc.Level, levels[i-1], parent.Level, parent.ID)
+		}
+	}
+	g.commit(change{kind: locationAdded, at: g.now(), location: loc})
+	return nil
+}
+
+// Place puts the node id into the location loc. A node is in at most one
+// location: placing a placed node again moves it. Placing it where it
+// already is changes nothing. It stores nothing and returns ErrUnknownNode
+// when id is not a node in the graph or ErrUnknownLocation when loc is not
+// a location in the graph.
+func (g *Graph) Place(id, loc ID) error {
+	if _, ok := g.nodes[id]; !ok {
+		return fmt.Errorf("place %q in %q: %w: %q", id, loc, ErrUnknownNode, id)
+	}
+	if _, ok := g.locations[loc]; !ok {
+		return fmt.Errorf("place %q in %q: %w: %q", id, loc, ErrUnknownLocation, loc)
+	}
+	if g.placed[id] == loc {
+		return nil
+	}
+	g.commit(change{kind: nodePlaced, at: g.now(), id: id, place: loc})
+	return nil
+}
+
+// Location returns the location with the given ID.
+func (g *Graph) Location(id ID) (Location, bool) {
+	l, ok := g.locations[id]
+	return l, ok
+}
+
+// Locations returns all locations ordered by ID.
+func (g *Graph) Locations() []Location {
+	return slices.SortedFunc(maps.Values(g.locations), func(a, b Location) int { return cmp.Compare(a.ID, b.ID) })
+}
+
+// LocationOf returns the location the node id is placed in.
+func (g *Graph) LocationOf(id ID) (Location, bool) {
+	loc, ok := g.placed[id]
+	if !ok {
+		return Location{}, false
+	}
+	return g.locations[loc], true
+}
+
+// NodesIn returns the nodes placed directly in the location loc, ordered by
+// ID. Nodes in locations below loc are not included.
+func (g *Graph) NodesIn(loc ID) []ID { return sortedKeys(g.inside[loc]) }
+
+func (g *Graph) place(id, loc ID) {
+	if old, ok := g.placed[id]; ok {
+		delete(g.inside[old], id)
+	}
+	g.placed[id] = loc
+	addEdge(g.inside, loc, id)
+}

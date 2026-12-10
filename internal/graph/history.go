@@ -9,10 +9,13 @@ const (
 	linkAdded
 	rideAdded
 	attrSet
+	locationAdded
+	nodePlaced
 )
 
 // change is one accepted modification of the graph. Only the fields of its
-// kind are set: node, link, upper and lower, or id, key and value.
+// kind are set: node, link, upper and lower, id, key and value, location,
+// or id and place.
 type change struct {
 	kind         changeKind
 	at           time.Time
@@ -22,6 +25,8 @@ type change struct {
 	id           ID
 	key          attrKey
 	value        Value
+	location     Location
+	place        ID
 }
 
 // commit applies c, which the caller has validated, and appends it to the
@@ -40,6 +45,10 @@ func (g *Graph) commit(c change) {
 			g.attrs[c.id] = map[attrKey]Value{}
 		}
 		g.attrs[c.id][c.key] = c.value
+	case locationAdded:
+		g.locations[c.location.ID] = c.location
+	case nodePlaced:
+		g.place(c.id, c.place)
 	}
 	g.history = append(g.history, c)
 }
