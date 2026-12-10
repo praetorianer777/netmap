@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip when there is no Go module yet
+        id: mod
+        run: test -f go.mod && echo "present=true" >> "$GITHUB_OUTPUT" || echo "present=false" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        if: steps.mod.outputs.present == 'true'
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        if: steps.mod.outputs.present == 'true'
+        run: go vet ./...
+      - name: Test
+        if: steps.mod.outputs.present == 'true'
+        run: |
+          set -o pipefail
+          go test -json -race ./... | tee test.json
+      - name: Requirement evidence
+        if: always() && steps.mod.outputs.present == 'true'
+        run: scripts/evidence.sh < test.json > requirement-evidence.json && cat requirement-evidence.json
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.mod.outputs.present == 'true'
+        with:
+          name: requirement-evidence
+          path: |
+            requirement-evidence.json
+            test.json

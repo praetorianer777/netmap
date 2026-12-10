@@ -1,0 +1,23 @@
+name: pr-lint
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - name: PR names its Armature issue and Exciter requirement
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          fail=0
+          grep -qE '^NETMAP-[0-9]+-' <<<"$BRANCH" || { echo "::error::Branch must be named <ISSUE-KEY>-<slug>"; fail=1; }
+          grep -qE 'NETMAP-[0-9]+[[:space:]]+#done' <<<"$BODY" || { echo "::error::PR body needs '<ISSUE-KEY> #done'; it becomes the squash commit and closes the issue on merge"; fail=1; }
+          grep -qE 'Requirement:[[:space:]]*[A-Za-z0-9_-]+' <<<"$BODY" || { echo "::error::PR body needs 'Requirement: <KEY>'"; fail=1; }
+          exit $fail

@@ -1,0 +1,10 @@
+/bin/
+/dist/
+node_modules/
+test.json
+requirement-evidence.json
+.claude/settings.local.json
+
+# local suite configuration, not published
+CLAUDE.md
+.mcp.json
