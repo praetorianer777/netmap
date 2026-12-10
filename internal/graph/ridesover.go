@@ -1,14 +1,24 @@
 package graph
 
 import (
+	"errors"
+	"fmt"
 	"maps"
 	"slices"
 )
 
+// ErrCycle reports a rides-over relation that would make an element ride
+// over itself, directly or through other elements.
+var ErrCycle = errors.New("rides-over cycle")
+
 // AddRidesOver records that the node or link upper rides over the node or
 // link lower, for example a VXLAN tunnel over an underlay link. Recording
-// the same pair again changes nothing.
+// the same pair again changes nothing. It returns ErrCycle, and stores
+// nothing, when lower already rides over upper or the two are the same.
 func (g *Graph) AddRidesOver(upper, lower ID) error {
+	if g.reaches(lower, upper) {
+		return fmt.Errorf("%q over %q: %w", upper, lower, ErrCycle)
+	}
 	addEdge(g.over, upper, lower)
 	addEdge(g.under, lower, upper)
 	return nil
@@ -19,6 +29,27 @@ func (g *Graph) RidesOver(id ID) []ID { return sortedKeys(g.over[id]) }
 
 // Carries returns the elements that ride over id directly, ordered by ID.
 func (g *Graph) Carries(id ID) []ID { return sortedKeys(g.under[id]) }
+
+// reaches reports whether from is to or rides over to through any chain.
+func (g *Graph) reaches(from, to ID) bool {
+	seen := map[ID]bool{}
+	stack := []ID{from}
+	for len(stack) > 0 {
+		id := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if id == to {
+			return true
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		for next := range g.over[id] {
+			stack = append(stack, next)
+		}
+	}
+	return false
+}
 
 func addEdge(m map[ID]map[ID]struct{}, from, to ID) {
 	if m[from] == nil {
