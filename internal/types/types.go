@@ -79,7 +79,14 @@ func (t Type) clone() Type {
 type Registry struct {
 	nodes map[string]Type
 	links map[string]Type
+	stray []string
 }
+
+// Stray returns the files in the type folder that Load did not read because
+// they are not type definition files, such as "README.md" or
+// "optical/fibre.yaml.bak", as slash-separated paths within the folder,
+// sorted. It is empty when every file was read.
+func (r *Registry) Stray() []string { return slices.Clone(r.stray) }
 
 // NodeType returns the node type called name.
 func (r *Registry) NodeType(name string) (Type, bool) {
@@ -130,15 +137,18 @@ type attrDoc struct {
 // subdirectories and returns the types they define. Files and directories
 // whose names start with a dot are skipped, and symbolic links to
 // directories are not followed. Files are read in the order of
-// fs.WalkDir. A file holds a list under the key "types" and may contain
-// several YAML documents. Unknown fields are an error. Load returns no
-// registry if any definition is invalid; the error names the file by its
-// slash-separated path within fsys, such as "optical/fibre.yaml", and the
-// type, and wraps ErrMissingName, ErrUnknownKind, graph.ErrInvalidLayer,
+// fs.WalkDir. Any other entry that is neither hidden nor a directory, such
+// as "README.md", "router.YAML" (extensions are case-sensitive) or a
+// symbolic link to a directory, is not read and does not stop the load;
+// Registry.Stray lists it. A file holds a list under the key "types" and
+// may contain several YAML documents. Unknown fields are an error. Load
+// returns no registry if any definition is invalid; the error names the
+// file by its slash-separated path within fsys, such as
+// "optical/fibre.yaml", and the type, and wraps ErrMissingName, ErrUnknownKind, graph.ErrInvalidLayer,
 // ErrUnknownValueType, ErrMissingIdentity, ErrUnknownIdentityKey,
 // ErrDuplicateType or ErrDuplicateAttribute.
 func Load(fsys fs.FS) (*Registry, error) {
-	var files []string
+	var files, stray []string
 	err := fs.WalkDir(fsys, ".", func(path string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -150,15 +160,22 @@ func Load(fsys fs.FS) (*Registry, error) {
 			}
 			return nil
 		}
-		if !e.IsDir() && (strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")) {
+		switch {
+		case e.IsDir():
+		case strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml"):
 			files = append(files, path)
+		default:
+			stray = append(stray, path)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read type definitions: %w", err)
 	}
-	r := &Registry{nodes: map[string]Type{}, links: map[string]Type{}}
+	// fs.WalkDir orders each directory by entry name, which puts "a/b"
+	// before "a.txt"; callers get plain path order.
+	slices.Sort(stray)
+	r := &Registry{nodes: map[string]Type{}, links: map[string]Type{}, stray: stray}
 	definedIn := map[string]string{}
 	for _, name := range files {
 		docs, err := readFile(fsys, name)
