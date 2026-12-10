@@ -80,6 +80,8 @@ type Registry struct {
 	nodes map[string]Type
 	links map[string]Type
 	stray []string
+	// source maps each type name to the file that defines it.
+	source map[string]string
 }
 
 // Stray returns the files in the type folder that Load did not read because
@@ -204,6 +206,7 @@ func Load(fsys fs.FS) (*Registry, error) {
 			}
 		}
 	}
+	r.source = definedIn
 	return r, nil
 }
 
