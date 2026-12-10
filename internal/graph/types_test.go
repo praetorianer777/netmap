@@ -18,6 +18,7 @@ func (anyTypes) HasLinkType(string) bool { return true }
 func (anyTypes) AttrCheck(string, string) (func(string) error, bool) {
 	return func(string) error { return nil }, true
 }
+func (anyTypes) Required(string) []string { return nil }
 
 // fixedTypes defines only the listed types and accepts every attribute.
 type fixedTypes struct {

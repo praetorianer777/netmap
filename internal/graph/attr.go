@@ -51,23 +51,63 @@ func (g *Graph) SetAttr(id ID, state State, name, value, source string) error {
 	if !g.has(id) {
 		return fmt.Errorf("attribute %q: %w: %q", name, ErrUnknownElement, id)
 	}
-	if state != Intended && state != Observed {
-		return fmt.Errorf("attribute %q of %q: %w: %q", name, id, ErrInvalidState, state)
-	}
-	if source == "" {
-		return fmt.Errorf("attribute %q of %q: %w", name, id, ErrNoSource)
-	}
-	typeName := g.typeOf(id)
-	check, ok := g.types.AttrCheck(typeName, name)
-	if !ok {
-		return fmt.Errorf("attribute %q of %q: %w: type %q does not declare it", name, id, ErrUndeclaredAttribute, typeName)
-	}
-	if err := check(value); err != nil {
-		return fmt.Errorf("attribute %q of %q: %w: %w", name, id, ErrInvalidValue, err)
+	if err := g.checkAttr(id, g.typeOf(id), AttrValue{name, state, value, source}); err != nil {
+		return err
 	}
 	v := Value{Value: value, Source: source, At: g.now()}
 	g.commit(change{kind: attrSet, at: v.At, id: id, key: attrKey{name, state}, value: v})
 	return nil
+}
+
+// AttrValue is an attribute value given when a node or link is added.
+type AttrValue struct {
+	Name  string
+	State State
+	Value string
+	// Source names the importer, collector or person that supplied Value,
+	// as for SetAttr.
+	Source string
+}
+
+func (g *Graph) checkAttr(id ID, typeName string, a AttrValue) error {
+	if a.State != Intended && a.State != Observed {
+		return fmt.Errorf("attribute %q of %q: %w: %q", a.Name, id, ErrInvalidState, a.State)
+	}
+	if a.Source == "" {
+		return fmt.Errorf("attribute %q of %q: %w", a.Name, id, ErrNoSource)
+	}
+	check, ok := g.types.AttrCheck(typeName, a.Name)
+	if !ok {
+		return fmt.Errorf("attribute %q of %q: %w: type %q does not declare it", a.Name, id, ErrUndeclaredAttribute, typeName)
+	}
+	if err := check(a.Value); err != nil {
+		return fmt.Errorf("attribute %q of %q: %w: %w", a.Name, id, ErrInvalidValue, err)
+	}
+	return nil
+}
+
+// initialAttrs checks the values given when id is added and that they
+// cover every attribute typeName requires, and returns them stamped with at.
+func (g *Graph) initialAttrs(id ID, typeName string, attrs []AttrValue, at time.Time) (map[attrKey]Value, error) {
+	out := make(map[attrKey]Value, len(attrs))
+	has := map[string]bool{}
+	for _, a := range attrs {
+		if err := g.checkAttr(id, typeName, a); err != nil {
+			return nil, err
+		}
+		k := attrKey{a.Name, a.State}
+		if _, dup := out[k]; dup {
+			return nil, fmt.Errorf("attribute %q of %q: %w: %s", a.Name, id, ErrDuplicateValue, a.State)
+		}
+		out[k] = Value{Value: a.Value, Source: a.Source, At: at}
+		has[a.Name] = true
+	}
+	for _, name := range g.types.Required(typeName) {
+		if !has[name] {
+			return nil, fmt.Errorf("%q: %w: %q of type %q", id, ErrMissingRequired, name, typeName)
+		}
+	}
+	return out, nil
 }
 
 func (g *Graph) typeOf(id ID) string {

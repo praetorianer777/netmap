@@ -19,10 +19,7 @@ func (r *Registry) HasLinkType(name string) bool {
 // AttrCheck reports whether the node or link type typeName in r declares
 // the attribute attr and, if so, returns the Check of its value type.
 func (r *Registry) AttrCheck(typeName, attr string) (func(value string) error, bool) {
-	t, ok := r.nodes[typeName]
-	if !ok {
-		t, ok = r.links[typeName]
-	}
+	t, ok := r.anyType(typeName)
 	if !ok {
 		return nil, false
 	}
@@ -32,4 +29,26 @@ func (r *Registry) AttrCheck(typeName, attr string) (func(value string) error, b
 		}
 	}
 	return nil, false
+}
+
+// Required returns the attributes that the node or link type typeName in r
+// marks as required, in file order. It returns nothing for an undefined
+// type.
+func (r *Registry) Required(typeName string) []string {
+	t, _ := r.anyType(typeName)
+	var names []string
+	for _, a := range t.Attributes {
+		if a.Required {
+			names = append(names, a.Name)
+		}
+	}
+	return names
+}
+
+func (r *Registry) anyType(name string) (Type, bool) {
+	if t, ok := r.nodes[name]; ok {
+		return t, true
+	}
+	t, ok := r.links[name]
+	return t, ok
 }

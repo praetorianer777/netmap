@@ -1,6 +1,9 @@
 package graph
 
-import "time"
+import (
+	"maps"
+	"time"
+)
 
 type changeKind uint8
 
@@ -14,8 +17,8 @@ const (
 )
 
 // change is one accepted modification of the graph. Only the fields of its
-// kind are set: node, link, upper and lower, id, key and value, location,
-// or id and place.
+// kind are set: node or link with their initial attrs, upper and lower, id,
+// key and value, location, or id and place.
 type change struct {
 	kind         changeKind
 	at           time.Time
@@ -27,6 +30,7 @@ type change struct {
 	value        Value
 	location     Location
 	place        ID
+	attrs        map[attrKey]Value
 }
 
 // commit applies c, which the caller has validated, and appends it to the
@@ -35,8 +39,10 @@ func (g *Graph) commit(c change) {
 	switch c.kind {
 	case nodeAdded:
 		g.nodes[c.node.ID] = c.node
+		g.setInitial(c.node.ID, c.attrs)
 	case linkAdded:
 		g.links[c.link.ID] = c.link
+		g.setInitial(c.link.ID, c.attrs)
 	case rideAdded:
 		addEdge(g.over, c.upper, c.lower)
 		addEdge(g.under, c.lower, c.upper)
@@ -51,6 +57,12 @@ func (g *Graph) commit(c change) {
 		g.place(c.id, c.place)
 	}
 	g.history = append(g.history, c)
+}
+
+func (g *Graph) setInitial(id ID, attrs map[attrKey]Value) {
+	if len(attrs) > 0 {
+		g.attrs[id] = maps.Clone(attrs)
+	}
 }
 
 // At returns a new graph holding the state of g as of t: every change made
