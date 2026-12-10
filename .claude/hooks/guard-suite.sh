@@ -11,6 +11,19 @@ status_is() {
 if [[ $tool =~ (delete|remove|archive|purge|destroy) ]]; then
   ask "Deleting in the suite needs your confirmation ($tool)."
 fi
+# Transitions arrive as bare ids, so a name check cannot see a closing or
+# approving one; only ids listed as safe pass without asking.
+if [[ $tool =~ ^mcp__armature__.*transition ]]; then
+  ids=$(jq -r '[.tool_input | .. | objects | (.transitionId? // empty)] | .[]' <<<"$in")
+  allowed="$(dirname "$0")/armature-transitions.allowed"
+  for id in $ids; do
+    grep -q "^$id" "$allowed" 2>/dev/null ||
+      ask "Armature transition $id is not on the safe list (.claude/hooks/armature-transitions.allowed). Is it a closing one?"
+  done
+fi
+if [[ $tool =~ ^mcp__exciter__.*transition ]]; then
+  ask "Changing a requirement's status is for a person; confirm only if this is not approving or releasing ($tool)."
+fi
 case $tool in
   mcp__exciter__*)
     status_is '^(approved|released)$' && deny "Only a person approves or releases a requirement." ;;
