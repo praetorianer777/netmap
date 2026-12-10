@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/praetorianer777/netmap/internal/types"
 	"github.com/praetorianer777/netmap/web"
 )
 
@@ -23,8 +25,18 @@ const defaultListen = "127.0.0.1:8080"
 
 const shutdownTimeout = 10 * time.Second
 
+const (
+	defaultTypesDir = "./types"
+	typesDirEnv     = "NETMAP_TYPES_DIR"
+)
+
 type config struct {
-	listen string
+	listen   string
+	typesDir string
+	// typesDirSet is true when the operator named the type folder by flag
+	// or environment, so that a missing folder is a mistake rather than a
+	// fresh install.
+	typesDirSet bool
 }
 
 func main() {
@@ -41,8 +53,21 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	fs := flag.NewFlagSet("netmap", flag.ContinueOnError)
 	fs.SetOutput(out)
 	fs.StringVar(&cfg.listen, "listen", defaultListen, "address to serve the web interface on")
+	fs.StringVar(&cfg.typesDir, "types-dir", "", "folder of user type definitions, reloaded on change (default $"+typesDirEnv+", else "+defaultTypesDir+")")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "types-dir" {
+			cfg.typesDirSet = true
+		}
+	})
+	if !cfg.typesDirSet {
+		cfg.typesDir = os.Getenv(typesDirEnv)
+		cfg.typesDirSet = cfg.typesDir != ""
+	}
+	if !cfg.typesDirSet {
+		cfg.typesDir = defaultTypesDir
 	}
 	if fs.NArg() > 0 {
 		return config{}, fmt.Errorf("unexpected arguments: %v", fs.Args())
@@ -69,12 +94,30 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	live, err := openTypes(cfg)
+	if err != nil {
+		return err
+	}
 	ln, err := net.Listen("tcp", cfg.listen)
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{Handler: newServer(), ReadHeaderTimeout: 10 * time.Second}
+	out = &lockedWriter{w: out}
 	fmt.Fprintf(out, "netmap listening on http://%s\n", ln.Addr())
+	r := live.Registry()
+	fmt.Fprintf(out, "netmap: %d types, watching %s\n", len(r.NodeTypes())+len(r.LinkTypes()), cfg.typesDir)
+
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		watchTypes(watchCtx, live, cfg.typesDir, types.DefaultPollInterval, out)
+	}()
+	defer func() {
+		stopWatch()
+		<-watched
+	}()
 
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
@@ -86,4 +129,40 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+func openTypes(cfg config) (*types.Live, error) {
+	if cfg.typesDirSet {
+		if _, err := os.Stat(cfg.typesDir); err != nil {
+			return nil, fmt.Errorf("type folder: %w", err)
+		}
+	}
+	live, err := types.OpenDir(cfg.typesDir)
+	if err != nil {
+		return nil, fmt.Errorf("type folder %s: %w", cfg.typesDir, err)
+	}
+	return live, nil
+}
+
+func watchTypes(ctx context.Context, live *types.Live, dir string, interval time.Duration, out io.Writer) {
+	live.Watch(ctx, types.WatchOptions{
+		Interval: interval,
+		OnReload: func(c types.Change) {
+			fmt.Fprintf(out, "netmap: types reloaded from %s: %v\n", dir, c)
+		},
+		OnError: func(err error) {
+			fmt.Fprintf(out, "netmap: types in %s not reloaded, previous types stay in use: %v\n", dir, err)
+		},
+	})
+}
+
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
