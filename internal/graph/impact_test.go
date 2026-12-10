@@ -97,3 +97,43 @@ func TestImpactOfNodeIncludesLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestImpactFollowsAffectedNodes(t *testing.T) {
+	req.Verifies(t, "NETMAP-R45")
+
+	g := New()
+	for _, n := range []Node{
+		{ID: "leaf1", Layer: Physical},
+		{ID: "leaf2", Layer: Physical},
+		{ID: "vtep1", Layer: Overlay},
+		{ID: "vtep2", Layer: Overlay},
+		{ID: "vrf-red", Layer: Overlay},
+	} {
+		mustAddNode(t, g, n)
+	}
+	for _, l := range []Link{
+		{ID: "uplink", Layer: Physical, A: "leaf1", B: "leaf2"},
+		{ID: "vxlan-100", Layer: Overlay, A: "vtep1", B: "vtep2"},
+		{ID: "evpn-type5", Layer: Overlay, A: "vrf-red", B: "vtep2"},
+	} {
+		if err := g.AddLink(l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustRide(t, g, "vtep1", "leaf1")
+	mustRide(t, g, "vtep2", "leaf2")
+	mustRide(t, g, "vrf-red", "vxlan-100")
+
+	for _, tc := range []struct {
+		id   ID
+		want []ID
+	}{
+		{"leaf1", []ID{"evpn-type5", "uplink", "vrf-red", "vtep1", "vxlan-100"}},
+		{"vtep1", []ID{"evpn-type5", "vrf-red", "vxlan-100"}},
+		{"uplink", nil},
+	} {
+		if got := g.Impact(tc.id); !slices.Equal(got, tc.want) {
+			t.Errorf("Impact(%s) = %v, want %v", tc.id, got, tc.want)
+		}
+	}
+}

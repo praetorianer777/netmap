@@ -6,27 +6,27 @@ import (
 )
 
 // Impact returns every node and link that rides over id, directly or
-// through other elements, ordered by ID. When id is a node, the links that
-// end at it and everything riding over them are included too. id itself is
-// not included.
+// through other elements, ordered by ID. For id and for every node reached
+// on the way, the links that end at the node and everything riding over
+// them are included too. id itself is not included.
 func (g *Graph) Impact(id ID) []ID {
-	hit := map[ID]struct{}{}
-	stack := []ID{id}
-	if _, ok := g.nodes[id]; ok {
-		for _, l := range g.links {
-			if l.A == id || l.B == id {
-				hit[l.ID] = struct{}{}
-				stack = append(stack, l.ID)
-			}
+	linksAt := map[ID][]ID{}
+	for _, l := range g.links {
+		linksAt[l.A] = append(linksAt[l.A], l.ID)
+		if l.B != l.A {
+			linksAt[l.B] = append(linksAt[l.B], l.ID)
 		}
 	}
+
+	hit := map[ID]struct{}{id: {}}
+	stack := []ID{id}
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		for up := range g.under[cur] {
-			if _, ok := hit[up]; !ok {
-				hit[up] = struct{}{}
-				stack = append(stack, up)
+		for _, next := range slices.Concat(linksAt[cur], slices.Collect(maps.Keys(g.under[cur]))) {
+			if _, ok := hit[next]; !ok {
+				hit[next] = struct{}{}
+				stack = append(stack, next)
 			}
 		}
 	}
