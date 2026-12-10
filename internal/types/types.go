@@ -1,0 +1,216 @@
+// Package types loads node and link types from definition files, so that a
+// new kind of element needs a file, not a change to code or schema.
+package types
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/praetorianer777/netmap/internal/graph"
+)
+
+var (
+	// ErrMissingName reports a type or attribute without a name.
+	ErrMissingName = errors.New("missing name")
+	// ErrUnknownKind reports a kind other than "node" or "link".
+	ErrUnknownKind = errors.New("unknown kind")
+	// ErrUnknownIdentityKey reports an identity key that names no declared
+	// attribute of its type.
+	ErrUnknownIdentityKey = errors.New("identity key is not a declared attribute")
+	// ErrDuplicateType reports a type name defined more than once, in one
+	// file or across files.
+	ErrDuplicateType = errors.New("type defined twice")
+	// ErrDuplicateAttribute reports an attribute declared twice in one type.
+	ErrDuplicateAttribute = errors.New("attribute declared twice")
+)
+
+// Kind says whether a type describes nodes or links.
+type Kind string
+
+const (
+	Node Kind = "node"
+	Link Kind = "link"
+)
+
+// Attribute is an attribute that elements of a type may carry.
+type Attribute struct {
+	Name        string
+	Description string
+}
+
+// Type describes a kind of node or link, such as an SD-WAN edge or a
+// ROADM degree.
+type Type struct {
+	Name  string
+	Kind  Kind
+	Layer graph.Layer
+	// Attributes lists the declared attributes in file order.
+	Attributes []Attribute
+	// Identity names the attributes whose values identify an element of
+	// this type, such as "serial" or "hostname".
+	Identity []string
+}
+
+func (t Type) clone() Type {
+	t.Attributes = slices.Clone(t.Attributes)
+	t.Identity = slices.Clone(t.Identity)
+	return t
+}
+
+// Registry holds the node and link types loaded from definition files.
+type Registry struct {
+	nodes map[string]Type
+	links map[string]Type
+}
+
+// NodeType returns the node type called name.
+func (r *Registry) NodeType(name string) (Type, bool) {
+	t, ok := r.nodes[name]
+	return t.clone(), ok
+}
+
+// LinkType returns the link type called name.
+func (r *Registry) LinkType(name string) (Type, bool) {
+	t, ok := r.links[name]
+	return t.clone(), ok
+}
+
+// NodeTypes returns all node types, sorted by name.
+func (r *Registry) NodeTypes() []Type { return sorted(r.nodes) }
+
+// LinkTypes returns all link types, sorted by name.
+func (r *Registry) LinkTypes() []Type { return sorted(r.links) }
+
+func sorted(m map[string]Type) []Type {
+	out := make([]Type, 0, len(m))
+	for _, name := range slices.Sorted(maps.Keys(m)) {
+		out = append(out, m[name].clone())
+	}
+	return out
+}
+
+type fileDoc struct {
+	Types []typeDoc `yaml:"types"`
+}
+
+type typeDoc struct {
+	Name       string    `yaml:"name"`
+	Kind       string    `yaml:"kind"`
+	Layer      string    `yaml:"layer"`
+	Attributes []attrDoc `yaml:"attributes"`
+	Identity   []string  `yaml:"identity"`
+}
+
+type attrDoc struct {
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+}
+
+// Load reads every file ending in .yaml or .yml in the top directory of
+// fsys and returns the types they define. A file holds a list under the
+// key "types" and may contain several YAML documents. Unknown fields are
+// an error. Load returns no registry if any definition is invalid; the
+// error names the file and type and wraps ErrMissingName, ErrUnknownKind,
+// graph.ErrInvalidLayer, ErrUnknownIdentityKey, ErrDuplicateType or
+// ErrDuplicateAttribute.
+func Load(fsys fs.FS) (*Registry, error) {
+	entries, err := fs.ReadDir(fsys, ".")
+	if err != nil {
+		return nil, fmt.Errorf("read type definitions: %w", err)
+	}
+	r := &Registry{nodes: map[string]Type{}, links: map[string]Type{}}
+	definedIn := map[string]string{}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !(strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")) {
+			continue
+		}
+		docs, err := readFile(fsys, name)
+		if err != nil {
+			return nil, err
+		}
+		for i, d := range docs {
+			t, err := d.parse()
+			if err != nil {
+				label := fmt.Sprintf("type %q", d.Name)
+				if d.Name == "" {
+					label = fmt.Sprintf("type #%d", i+1)
+				}
+				return nil, fmt.Errorf("%s: %s: %w", name, label, err)
+			}
+			// Names are unique across kinds so that a type name alone is
+			// never ambiguous in files, messages or the user interface.
+			if prev, ok := definedIn[t.Name]; ok {
+				return nil, fmt.Errorf("%s: type %q: %w (first in %s)", name, t.Name, ErrDuplicateType, prev)
+			}
+			definedIn[t.Name] = name
+			if t.Kind == Node {
+				r.nodes[t.Name] = t
+			} else {
+				r.links[t.Name] = t
+			}
+		}
+	}
+	return r, nil
+}
+
+func readFile(fsys fs.FS, name string) ([]typeDoc, error) {
+	f, err := fsys.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("read type definitions: %w", err)
+	}
+	defer f.Close()
+	dec := yaml.NewDecoder(f)
+	dec.KnownFields(true)
+	var all []typeDoc
+	for {
+		var doc fileDoc
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return all, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		all = append(all, doc.Types...)
+	}
+}
+
+func (d typeDoc) parse() (Type, error) {
+	if d.Name == "" {
+		return Type{}, ErrMissingName
+	}
+	kind := Kind(d.Kind)
+	if kind != Node && kind != Link {
+		return Type{}, fmt.Errorf("%w: %q", ErrUnknownKind, d.Kind)
+	}
+	layer, err := graph.ParseLayer(d.Layer)
+	if err != nil {
+		return Type{}, err
+	}
+	t := Type{Name: d.Name, Kind: kind, Layer: layer, Identity: slices.Clone(d.Identity)}
+	declared := map[string]bool{}
+	for i, a := range d.Attributes {
+		if a.Name == "" {
+			return Type{}, fmt.Errorf("attribute #%d: %w", i+1, ErrMissingName)
+		}
+		if declared[a.Name] {
+			return Type{}, fmt.Errorf("%w: %q", ErrDuplicateAttribute, a.Name)
+		}
+		declared[a.Name] = true
+		t.Attributes = append(t.Attributes, Attribute{Name: a.Name, Description: a.Description})
+	}
+	for _, k := range d.Identity {
+		if !declared[k] {
+			return Type{}, fmt.Errorf("%w: %q", ErrUnknownIdentityKey, k)
+		}
+	}
+	return t, nil
+}
