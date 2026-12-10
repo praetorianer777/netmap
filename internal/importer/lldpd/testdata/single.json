@@ -1,0 +1,43 @@
+{
+  "lldp": {
+    "interface": {
+      "eno1": {
+        "via": "LLDP",
+        "rid": "1",
+        "age": "12 days, 03:14:07",
+        "chassis": {
+          "leaf1.fra1": {
+            "id": {
+              "type": "mac",
+              "value": "0c:29:ef:4a:00:01"
+            },
+            "descr": "Arista Networks EOS version 4.31.2F running on an Arista Networks DCS-7050SX3-48YC8",
+            "mgmt-ip": ["10.0.0.11", "2001:db8::11"],
+            "capability": [
+              {"type": "Bridge", "enabled": true},
+              {"type": "Router", "enabled": true}
+            ]
+          }
+        },
+        "port": {
+          "id": {
+            "type": "ifname",
+            "value": "Ethernet12"
+          },
+          "descr": "web01 uplink",
+          "ttl": "120",
+          "mfs": "9236",
+          "auto-negotiation": {
+            "supported": false,
+            "enabled": false,
+            "current": "10GigBaseR - 10G PCS/PMA as specified in IEEE Std 802.3 Clause 49"
+          }
+        },
+        "vlan": {
+          "vlan-id": "100",
+          "pvid": true
+        }
+      }
+    }
+  }
+}

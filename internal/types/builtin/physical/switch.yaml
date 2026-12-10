@@ -13,6 +13,8 @@ types:
         description: Hardware model as the vendor names it.
       - name: serial
         description: Chassis serial number.
+      - name: chassis-id
+        description: Chassis ID the device advertises in LLDP, such as its base MAC address or serial number.
       - name: management-address
         description: Address used to reach the switch for management.
         type: ip-address
