@@ -31,11 +31,18 @@ type Link struct {
 type Graph struct {
 	nodes map[ID]Node
 	links map[ID]Link
+	over  map[ID]map[ID]struct{}
+	under map[ID]map[ID]struct{}
 }
 
 // New returns an empty graph.
 func New() *Graph {
-	return &Graph{nodes: map[ID]Node{}, links: map[ID]Link{}}
+	return &Graph{
+		nodes: map[ID]Node{},
+		links: map[ID]Link{},
+		over:  map[ID]map[ID]struct{}{},
+		under: map[ID]map[ID]struct{}{},
+	}
 }
 
 // AddNode stores n. It returns ErrInvalidLayer, and stores nothing, when
