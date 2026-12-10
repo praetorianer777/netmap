@@ -43,9 +43,54 @@ func TestImpactTransitive(t *testing.T) {
 	}{
 		{"fiber", []ID{"dci", "ebgp", "lambda", "vxlan"}},
 		{"ebgp", []ID{"vxlan"}},
-		{"dc1", []ID{"vtep1"}},
+		{"dc1", []ID{"backup", "dci", "ebgp", "fiber", "lambda", "vtep1", "vxlan"}},
 		{"vxlan", nil},
 		{"backup", nil},
+	} {
+		if got := g.Impact(tc.id); !slices.Equal(got, tc.want) {
+			t.Errorf("Impact(%s) = %v, want %v", tc.id, got, tc.want)
+		}
+	}
+}
+
+func TestImpactOfNodeIncludesLinks(t *testing.T) {
+	req.Verifies(t, "NETMAP-R44")
+
+	g := New()
+	for _, n := range []Node{
+		{ID: "leaf1", Layer: Physical},
+		{ID: "leaf2", Layer: Physical},
+		{ID: "spine1", Layer: Physical},
+		{ID: "spine2", Layer: Physical},
+	} {
+		mustAddNode(t, g, n)
+	}
+	for _, l := range []Link{
+		{ID: "leaf1-spine1", Layer: Physical, A: "leaf1", B: "spine1"},
+		{ID: "spine1-leaf2", Layer: Physical, A: "spine1", B: "leaf2"},
+		{ID: "leaf1-spine2", Layer: Physical, A: "leaf1", B: "spine2"},
+		{ID: "spine2-leaf2", Layer: Physical, A: "spine2", B: "leaf2"},
+		{ID: "bgp-1", Layer: L3, A: "leaf1", B: "leaf2"},
+		{ID: "bgp-2", Layer: L3, A: "leaf1", B: "leaf2"},
+		{ID: "vxlan", Layer: Overlay, A: "leaf1", B: "leaf2"},
+	} {
+		if err := g.AddLink(l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustRide(t, g, "bgp-1", "leaf1-spine1")
+	mustRide(t, g, "bgp-1", "spine1-leaf2")
+	mustRide(t, g, "bgp-2", "leaf1-spine2")
+	mustRide(t, g, "bgp-2", "spine2-leaf2")
+	mustRide(t, g, "vxlan", "bgp-1")
+
+	for _, tc := range []struct {
+		id   ID
+		want []ID
+	}{
+		{"spine1", []ID{"bgp-1", "leaf1-spine1", "spine1-leaf2", "vxlan"}},
+		{"spine2", []ID{"bgp-2", "leaf1-spine2", "spine2-leaf2"}},
+		{"leaf1-spine1", []ID{"bgp-1", "vxlan"}},
 	} {
 		if got := g.Impact(tc.id); !slices.Equal(got, tc.want) {
 			t.Errorf("Impact(%s) = %v, want %v", tc.id, got, tc.want)
