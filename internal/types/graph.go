@@ -15,3 +15,21 @@ func (r *Registry) HasLinkType(name string) bool {
 	_, ok := r.links[name]
 	return ok
 }
+
+// AttrCheck reports whether the node or link type typeName in r declares
+// the attribute attr and, if so, returns the Check of its value type.
+func (r *Registry) AttrCheck(typeName, attr string) (func(value string) error, bool) {
+	t, ok := r.nodes[typeName]
+	if !ok {
+		t, ok = r.links[typeName]
+	}
+	if !ok {
+		return nil, false
+	}
+	for _, a := range t.Attributes {
+		if a.Name == attr {
+			return a.Type.Check, true
+		}
+	}
+	return nil, false
+}

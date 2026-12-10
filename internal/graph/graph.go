@@ -28,15 +28,27 @@ var (
 	// ErrUndefinedType reports a node whose type is not a defined node type,
 	// or a link whose type is not a defined link type.
 	ErrUndefinedType = errors.New("undefined type")
+	// ErrUndeclaredAttribute reports an attribute that the type of its node
+	// or link does not declare.
+	ErrUndeclaredAttribute = errors.New("undeclared attribute")
+	// ErrInvalidValue reports an attribute value that does not match the
+	// value type declared for the attribute.
+	ErrInvalidValue = errors.New("invalid value")
 )
 
-// Types tells the graph which node and link types are defined.
-// *types.Registry implements it.
+// Types tells the graph which node and link types are defined and which
+// attributes they declare. *types.Registry implements it.
 type Types interface {
 	// HasNodeType reports whether name is a defined node type.
 	HasNodeType(name string) bool
 	// HasLinkType reports whether name is a defined link type.
 	HasLinkType(name string) bool
+	// AttrCheck reports whether the node or link type typeName declares
+	// the attribute attr. If it does, check returns nil for a value that
+	// matches the declared value type and an error describing the mismatch
+	// otherwise. Node and link types share one namespace, so typeName alone
+	// names the type.
+	AttrCheck(typeName, attr string) (check func(value string) error, ok bool)
 }
 
 // Node is a device, interface or other element of the network.
