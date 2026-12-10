@@ -95,12 +95,12 @@ func TestTypesFromSeveralFilesInStableOrder(t *testing.T) {
 	fsys := fstest.MapFS{
 		"b.yml": {Data: []byte(`
 types:
-  - {name: roadm-degree, kind: node, layer: optical}
+  - {name: roadm-degree, kind: node, layer: optical, attributes: [{name: id}], identity: [id]}
 ---
 types:
-  - {name: cloud-tgw, kind: node, layer: cloud}
+  - {name: cloud-tgw, kind: node, layer: cloud, attributes: [{name: id}], identity: [id]}
 `)},
-		"a.yaml":     {Data: []byte("types:\n  - {name: aws-vpc, kind: node, layer: cloud}\n")},
+		"a.yaml":     {Data: []byte("types:\n  - {name: aws-vpc, kind: node, layer: cloud, attributes: [{name: id}], identity: [id]}\n")},
 		"notes.txt":  {Data: []byte("not a definition")},
 		"empty.yaml": {Data: nil},
 	}
@@ -165,7 +165,7 @@ func wantErr(t *testing.T, err, target error, mentions ...string) {
 func TestMissingTypeName(t *testing.T) {
 	err := loadErr(t, map[string]string{"x.yaml": `
 types:
-  - {name: ok, kind: node, layer: l2}
+  - {name: ok, kind: node, layer: l2, attributes: [{name: id}], identity: [id]}
   - {kind: node, layer: l2}
 `})
 	wantErr(t, err, ErrMissingName, "x.yaml", "type #2")
@@ -223,23 +223,23 @@ func TestDuplicateType(t *testing.T) {
 	t.Run("in one file", func(t *testing.T) {
 		err := loadErr(t, map[string]string{"x.yaml": `
 types:
-  - {name: sw, kind: node, layer: l2}
-  - {name: sw, kind: node, layer: l3}
+  - {name: sw, kind: node, layer: l2, attributes: [{name: id}], identity: [id]}
+  - {name: sw, kind: node, layer: l3, attributes: [{name: id}], identity: [id]}
 `})
 		wantErr(t, err, ErrDuplicateType, "x.yaml", `"sw"`)
 	})
 	t.Run("across files", func(t *testing.T) {
 		err := loadErr(t, map[string]string{
-			"a.yaml": "types:\n  - {name: sw, kind: node, layer: l2}\n",
-			"b.yaml": "types:\n  - {name: sw, kind: node, layer: l2}\n",
+			"a.yaml": "types:\n  - {name: sw, kind: node, layer: l2, attributes: [{name: id}], identity: [id]}\n",
+			"b.yaml": "types:\n  - {name: sw, kind: node, layer: l2, attributes: [{name: id}], identity: [id]}\n",
 		})
 		wantErr(t, err, ErrDuplicateType, "a.yaml", "b.yaml", `"sw"`)
 	})
 	t.Run("as node and link", func(t *testing.T) {
 		err := loadErr(t, map[string]string{"x.yaml": `
 types:
-  - {name: sw, kind: node, layer: l2}
-  - {name: sw, kind: link, layer: l2}
+  - {name: sw, kind: node, layer: l2, attributes: [{name: id}], identity: [id]}
+  - {name: sw, kind: link, layer: l2, attributes: [{name: id}], identity: [id]}
 `})
 		wantErr(t, err, ErrDuplicateType, "x.yaml", `"sw"`)
 	})
