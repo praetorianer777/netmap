@@ -15,8 +15,13 @@ type anyTypes struct{}
 
 func (anyTypes) HasNodeType(string) bool { return true }
 func (anyTypes) HasLinkType(string) bool { return true }
+func (anyTypes) AttrCheck(string, string) (func(string) error, bool) {
+	return func(string) error { return nil }, true
+}
 
+// fixedTypes defines only the listed types and accepts every attribute.
 type fixedTypes struct {
+	anyTypes
 	nodes, links []string
 }
 

@@ -42,8 +42,11 @@ type attrKey struct {
 // SetAttr stores value as the intended or observed value of attribute name
 // of the node or link id, recording source and the current time. It stores
 // nothing and returns ErrUnknownElement when id is not in the graph,
-// ErrInvalidState for a state other than Intended or Observed, or
-// ErrNoSource when source is empty.
+// ErrInvalidState for a state other than Intended or Observed,
+// ErrNoSource when source is empty, ErrUndeclaredAttribute when the type
+// of id does not declare name, or an error wrapping ErrInvalidValue and the
+// checker's error when value does not match the declared value type.
+// Intended and observed values are checked alike.
 func (g *Graph) SetAttr(id ID, state State, name, value, source string) error {
 	if !g.has(id) {
 		return fmt.Errorf("attribute %q: %w: %q", name, ErrUnknownElement, id)
@@ -54,9 +57,24 @@ func (g *Graph) SetAttr(id ID, state State, name, value, source string) error {
 	if source == "" {
 		return fmt.Errorf("attribute %q of %q: %w", name, id, ErrNoSource)
 	}
+	typeName := g.typeOf(id)
+	check, ok := g.types.AttrCheck(typeName, name)
+	if !ok {
+		return fmt.Errorf("attribute %q of %q: %w: type %q does not declare it", name, id, ErrUndeclaredAttribute, typeName)
+	}
+	if err := check(value); err != nil {
+		return fmt.Errorf("attribute %q of %q: %w: %w", name, id, ErrInvalidValue, err)
+	}
 	v := Value{Value: value, Source: source, At: g.now()}
 	g.commit(change{kind: attrSet, at: v.At, id: id, key: attrKey{name, state}, value: v})
 	return nil
+}
+
+func (g *Graph) typeOf(id ID) string {
+	if n, ok := g.nodes[id]; ok {
+		return n.Type
+	}
+	return g.links[id].Type
 }
 
 // Attr returns the intended or observed value of attribute name of the
