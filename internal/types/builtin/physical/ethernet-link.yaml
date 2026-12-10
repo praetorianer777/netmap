@@ -1,0 +1,24 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: ethernet-link
+    kind: link
+    layer: physical
+    attributes:
+      - name: a-device
+        description: Hostname of the device at one end.
+        required: true
+      - name: a-interface
+        description: Interface name at that end.
+        required: true
+      - name: b-device
+        description: Hostname of the device at the other end.
+        required: true
+      - name: b-interface
+        description: Interface name at the other end.
+        required: true
+      - name: speed-mbps
+        description: Negotiated speed in megabits per second.
+        type: integer
+      - name: medium
+        description: Cable or optic, such as copper, 10GBASE-LR or DAC.
+    identity: [a-device, a-interface, b-device, b-interface]

@@ -1,0 +1,16 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: vlan
+    kind: node
+    layer: l2
+    attributes:
+      - name: domain
+        description: Switching domain in which the VLAN ID is unique, such as a site or fabric.
+        required: true
+      - name: vlan-id
+        description: 802.1Q VLAN ID from 1 to 4094.
+        type: integer
+        required: true
+      - name: name
+        description: Name configured for the VLAN.
+    identity: [domain, vlan-id]

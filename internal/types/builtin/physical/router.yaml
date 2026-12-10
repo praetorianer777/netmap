@@ -1,0 +1,21 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: router
+    kind: node
+    layer: physical
+    attributes:
+      - name: hostname
+        description: Name of the router, unique in the network.
+        required: true
+      - name: vendor
+        description: Manufacturer, such as Cisco or Juniper.
+      - name: model
+        description: Hardware model as the vendor names it.
+      - name: serial
+        description: Chassis serial number.
+      - name: management-address
+        description: Address used to reach the router for management.
+        type: ip-address
+      - name: os-version
+        description: Version of the operating system the router runs.
+    identity: [hostname]

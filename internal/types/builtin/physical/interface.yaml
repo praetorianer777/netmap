@@ -1,0 +1,24 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: interface
+    kind: node
+    layer: physical
+    attributes:
+      - name: device
+        description: Hostname of the device the interface belongs to.
+        required: true
+      - name: name
+        description: Interface name as the device reports it, such as eth0 or xe-0/0/1.
+        required: true
+      - name: mac-address
+        description: Hardware address of the interface.
+        type: mac-address
+      - name: speed-mbps
+        description: Configured speed in megabits per second.
+        type: integer
+      - name: enabled
+        description: Whether the interface is administratively up.
+        type: boolean
+      - name: description
+        description: Free text the operator configured on the interface.
+    identity: [device, name]
