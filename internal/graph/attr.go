@@ -54,10 +54,8 @@ func (g *Graph) SetAttr(id ID, state State, name, value, source string) error {
 	if source == "" {
 		return fmt.Errorf("attribute %q of %q: %w", name, id, ErrNoSource)
 	}
-	if g.attrs[id] == nil {
-		g.attrs[id] = map[attrKey]Value{}
-	}
-	g.attrs[id][attrKey{name, state}] = Value{Value: value, Source: source, At: g.now()}
+	v := Value{Value: value, Source: source, At: g.now()}
+	g.commit(change{kind: attrSet, at: v.At, id: id, key: attrKey{name, state}, value: v})
 	return nil
 }
 

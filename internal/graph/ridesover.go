@@ -25,8 +25,10 @@ func (g *Graph) AddRidesOver(upper, lower ID) error {
 	if g.reaches(lower, upper) {
 		return fmt.Errorf("%q over %q: %w", upper, lower, ErrCycle)
 	}
-	addEdge(g.over, upper, lower)
-	addEdge(g.under, lower, upper)
+	if _, ok := g.over[upper][lower]; ok {
+		return nil
+	}
+	g.commit(change{kind: rideAdded, at: g.now(), upper: upper, lower: lower})
 	return nil
 }
 

@@ -49,6 +49,9 @@ type Graph struct {
 	under map[ID]map[ID]struct{}
 	attrs map[ID]map[attrKey]Value
 	now   func() time.Time
+	// history lists every accepted change in the order it was made; At
+	// replays it.
+	history []change
 }
 
 // New returns an empty graph.
@@ -73,7 +76,7 @@ func (g *Graph) AddNode(n Node) error {
 	if !n.Layer.Valid() {
 		return fmt.Errorf("node %q: %w: %q", n.ID, ErrInvalidLayer, n.Layer)
 	}
-	g.nodes[n.ID] = n
+	g.commit(change{kind: nodeAdded, at: g.now(), node: n})
 	return nil
 }
 
@@ -93,7 +96,7 @@ func (g *Graph) AddLink(l Link) error {
 			return fmt.Errorf("link %q: %w: %q", l.ID, ErrUnknownNode, end)
 		}
 	}
-	g.links[l.ID] = l
+	g.commit(change{kind: linkAdded, at: g.now(), link: l})
 	return nil
 }
 
