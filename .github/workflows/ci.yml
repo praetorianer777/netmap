@@ -28,6 +28,14 @@ jobs:
         run: |
           set -o pipefail
           go test -json -race ./... | tee test.json
+      - name: Build Linux executables
+        if: steps.mod.outputs.present == 'true'
+        run: |
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$RUNNER_TEMP/netmap-linux-$arch" ./cmd/netmap
+            test -s "$RUNNER_TEMP/netmap-linux-$arch"
+            ls -l "$RUNNER_TEMP/netmap-linux-$arch"
+          done
       - name: Requirement evidence
         if: always() && steps.mod.outputs.present == 'true'
         run: scripts/evidence.sh < test.json > requirement-evidence.json && cat requirement-evidence.json
