@@ -32,6 +32,9 @@ var (
 	ErrDuplicateType = errors.New("type defined twice")
 	// ErrDuplicateAttribute reports an attribute declared twice in one type.
 	ErrDuplicateAttribute = errors.New("attribute declared twice")
+	// ErrUnknownValueType reports an attribute whose value type is not one
+	// of the value types this package defines.
+	ErrUnknownValueType = errors.New("unknown value type")
 )
 
 // Kind says whether a type describes nodes or links.
@@ -46,6 +49,11 @@ const (
 type Attribute struct {
 	Name        string
 	Description string
+	// Type is the value type of the attribute; it is String when the
+	// definition names none.
+	Type ValueType
+	// Required marks an attribute that every element of the type must carry.
+	Required bool
 }
 
 // Type describes a kind of node or link, such as an SD-WAN edge or a
@@ -114,6 +122,8 @@ type typeDoc struct {
 type attrDoc struct {
 	Name        string `yaml:"name"`
 	Description string `yaml:"description"`
+	Type        string `yaml:"type"`
+	Required    bool   `yaml:"required"`
 }
 
 // Load reads every file ending in .yaml or .yml in the top directory of
@@ -121,8 +131,8 @@ type attrDoc struct {
 // key "types" and may contain several YAML documents. Unknown fields are
 // an error. Load returns no registry if any definition is invalid; the
 // error names the file and type and wraps ErrMissingName, ErrUnknownKind,
-// graph.ErrInvalidLayer, ErrMissingIdentity, ErrUnknownIdentityKey,
-// ErrDuplicateType or ErrDuplicateAttribute.
+// graph.ErrInvalidLayer, ErrUnknownValueType, ErrMissingIdentity,
+// ErrUnknownIdentityKey, ErrDuplicateType or ErrDuplicateAttribute.
 func Load(fsys fs.FS) (*Registry, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
@@ -208,7 +218,11 @@ func (d typeDoc) parse() (Type, error) {
 			return Type{}, fmt.Errorf("%w: %q", ErrDuplicateAttribute, a.Name)
 		}
 		declared[a.Name] = true
-		t.Attributes = append(t.Attributes, Attribute{Name: a.Name, Description: a.Description})
+		vt, err := ParseValueType(a.Type)
+		if err != nil {
+			return Type{}, fmt.Errorf("attribute %q: %w", a.Name, err)
+		}
+		t.Attributes = append(t.Attributes, Attribute{Name: a.Name, Description: a.Description, Type: vt, Required: a.Required})
 	}
 	if len(d.Identity) == 0 {
 		return Type{}, ErrMissingIdentity
