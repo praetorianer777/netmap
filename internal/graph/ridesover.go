@@ -13,9 +13,15 @@ var ErrCycle = errors.New("rides-over cycle")
 
 // AddRidesOver records that the node or link upper rides over the node or
 // link lower, for example a VXLAN tunnel over an underlay link. Recording
-// the same pair again changes nothing. It returns ErrCycle, and stores
-// nothing, when lower already rides over upper or the two are the same.
+// the same pair again changes nothing. It stores nothing and returns
+// ErrUnknownElement when upper or lower is not a node or link in the graph,
+// or ErrCycle when lower already rides over upper or the two are the same.
 func (g *Graph) AddRidesOver(upper, lower ID) error {
+	for _, id := range []ID{upper, lower} {
+		if !g.has(id) {
+			return fmt.Errorf("%q over %q: %w: %q", upper, lower, ErrUnknownElement, id)
+		}
+	}
 	if g.reaches(lower, upper) {
 		return fmt.Errorf("%q over %q: %w", upper, lower, ErrCycle)
 	}
