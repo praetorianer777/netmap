@@ -11,7 +11,7 @@ func TestLayerRequired(t *testing.T) {
 	req.Verifies(t, "NETMAP-R9")
 
 	t.Run("every known layer is accepted", func(t *testing.T) {
-		g := New()
+		g := New(anyTypes{})
 		for _, l := range Layers() {
 			if err := g.AddNode(Node{ID: ID("n-" + string(l)), Layer: l}); err != nil {
 				t.Fatalf("node on layer %q: %v", l, err)
@@ -40,7 +40,7 @@ func TestLayerRequired(t *testing.T) {
 		{"wrong case", "Physical"},
 	} {
 		t.Run("node with "+tc.name+" is rejected", func(t *testing.T) {
-			g := New()
+			g := New(anyTypes{})
 			err := g.AddNode(Node{ID: "n1", Layer: tc.layer})
 			if !errors.Is(err, ErrInvalidLayer) {
 				t.Fatalf("got %v, want ErrInvalidLayer", err)
@@ -50,7 +50,7 @@ func TestLayerRequired(t *testing.T) {
 			}
 		})
 		t.Run("link with "+tc.name+" is rejected", func(t *testing.T) {
-			g := New()
+			g := New(anyTypes{})
 			mustAddNode(t, g, Node{ID: "a", Layer: Physical})
 			mustAddNode(t, g, Node{ID: "b", Layer: Physical})
 			err := g.AddLink(Link{ID: "l1", Layer: tc.layer, A: "a", B: "b"})

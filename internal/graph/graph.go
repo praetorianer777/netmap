@@ -25,7 +25,19 @@ var (
 	// ErrUnknownElement reports an identifier that is neither a node nor a
 	// link in the graph.
 	ErrUnknownElement = errors.New("unknown element")
+	// ErrUndefinedType reports a node whose type is not a defined node type,
+	// or a link whose type is not a defined link type.
+	ErrUndefinedType = errors.New("undefined type")
 )
+
+// Types tells the graph which node and link types are defined.
+// *types.Registry implements it.
+type Types interface {
+	// HasNodeType reports whether name is a defined node type.
+	HasNodeType(name string) bool
+	// HasLinkType reports whether name is a defined link type.
+	HasLinkType(name string) bool
+}
 
 // Node is a device, interface or other element of the network.
 type Node struct {
@@ -52,14 +64,19 @@ type Graph struct {
 	locations map[ID]Location
 	placed    map[ID]ID
 	inside    map[ID]map[ID]struct{}
+	types     Types
 	now       func() time.Time
 	// history lists every accepted change in the order it was made; At
 	// replays it.
 	history []change
 }
 
-// New returns an empty graph.
-func New() *Graph {
+// New returns an empty graph that accepts only nodes and links of the
+// types defined in types. It panics if types is nil.
+func New(types Types) *Graph {
+	if types == nil {
+		panic("graph.New: nil Types")
+	}
 	return &Graph{
 		nodes:     map[ID]Node{},
 		links:     map[ID]Link{},
@@ -69,13 +86,15 @@ func New() *Graph {
 		locations: map[ID]Location{},
 		placed:    map[ID]ID{},
 		inside:    map[ID]map[ID]struct{}{},
+		types:     types,
 		now:       time.Now,
 	}
 }
 
 // AddNode stores n. It stores nothing and returns ErrEmptyID or
-// ErrDuplicateID when n's identifier is empty or taken, or ErrInvalidLayer
-// when n has no layer or an unknown one.
+// ErrDuplicateID when n's identifier is empty or taken, ErrInvalidLayer
+// when n has no layer or an unknown one, or ErrUndefinedType when n's type
+// is not a defined node type.
 func (g *Graph) AddNode(n Node) error {
 	if err := g.checkNewID("node", n.ID); err != nil {
 		return err
@@ -83,20 +102,27 @@ func (g *Graph) AddNode(n Node) error {
 	if !n.Layer.Valid() {
 		return fmt.Errorf("node %q: %w: %q", n.ID, ErrInvalidLayer, n.Layer)
 	}
+	if !g.types.HasNodeType(n.Type) {
+		return fmt.Errorf("node %q: %w: no node type %q", n.ID, ErrUndefinedType, n.Type)
+	}
 	g.commit(change{kind: nodeAdded, at: g.now(), node: n})
 	return nil
 }
 
 // AddLink stores l. It stores nothing and returns ErrEmptyID or
 // ErrDuplicateID when l's identifier is empty or taken, ErrInvalidLayer
-// when l has no layer or an unknown one, or ErrUnknownNode when A or B is
-// not a node in the graph.
+// when l has no layer or an unknown one, ErrUndefinedType when l's type is
+// not a defined link type, or ErrUnknownNode when A or B is not a node in
+// the graph.
 func (g *Graph) AddLink(l Link) error {
 	if err := g.checkNewID("link", l.ID); err != nil {
 		return err
 	}
 	if !l.Layer.Valid() {
 		return fmt.Errorf("link %q: %w: %q", l.ID, ErrInvalidLayer, l.Layer)
+	}
+	if !g.types.HasLinkType(l.Type) {
+		return fmt.Errorf("link %q: %w: no link type %q", l.ID, ErrUndefinedType, l.Type)
 	}
 	for _, end := range []ID{l.A, l.B} {
 		if _, ok := g.nodes[end]; !ok {

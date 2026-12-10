@@ -11,7 +11,7 @@ import (
 func TestRidesOverStored(t *testing.T) {
 	req.Verifies(t, "NETMAP-R10")
 
-	g := New()
+	g := New(anyTypes{})
 	for _, n := range []Node{
 		{ID: "leaf1", Layer: Physical},
 		{ID: "leaf2", Layer: Physical},
@@ -64,7 +64,7 @@ func TestRidesOverCycleRejected(t *testing.T) {
 
 	setup := func(t *testing.T) *Graph {
 		t.Helper()
-		g := New()
+		g := New(anyTypes{})
 		for _, n := range []Node{
 			{ID: "fiber", Layer: Optical},
 			{ID: "lambda", Layer: Optical},
@@ -117,7 +117,7 @@ func TestRidesOverEndsMustExist(t *testing.T) {
 
 	setup := func(t *testing.T) *Graph {
 		t.Helper()
-		g := New()
+		g := New(anyTypes{})
 		mustAddNode(t, g, Node{ID: "sw1", Layer: Physical})
 		mustAddNode(t, g, Node{ID: "sw2", Layer: Physical})
 		if err := g.AddLink(Link{ID: "cable1", Layer: Physical, A: "sw1", B: "sw2"}); err != nil {

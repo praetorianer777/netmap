@@ -21,7 +21,7 @@ func TestLinkEndsMustExist(t *testing.T) {
 		{"end is a link, not a node", "sw1", "cable1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := New()
+			g := New(anyTypes{})
 			mustAddNode(t, g, Node{ID: "sw1", Layer: Physical})
 			mustAddNode(t, g, Node{ID: "sw2", Layer: Physical})
 			if err := g.AddLink(Link{ID: "cable1", Layer: Physical, A: "sw1", B: "sw2"}); err != nil {
@@ -38,7 +38,7 @@ func TestLinkEndsMustExist(t *testing.T) {
 	}
 
 	t.Run("link between existing nodes is accepted", func(t *testing.T) {
-		g := New()
+		g := New(anyTypes{})
 		mustAddNode(t, g, Node{ID: "sw1", Layer: Physical})
 		mustAddNode(t, g, Node{ID: "sw2", Layer: Physical})
 		if err := g.AddLink(Link{ID: "cable1", Layer: Physical, A: "sw1", B: "sw2"}); err != nil {

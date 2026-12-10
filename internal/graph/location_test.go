@@ -15,7 +15,7 @@ func TestNodeLocation(t *testing.T) {
 	t1 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	t2 := t1.Add(24 * time.Hour)
 	clock := t1
-	g := New()
+	g := New(anyTypes{})
 	g.now = func() time.Time { return clock }
 
 	for _, loc := range []Location{

@@ -16,7 +16,7 @@ func TestGraphAtPastTime(t *testing.T) {
 	t2 := t1.Add(24 * time.Hour)
 	t3 := t2.Add(24 * time.Hour)
 	clock := t1
-	g := New()
+	g := New(anyTypes{})
 	g.now = func() time.Time { return clock }
 
 	mustAddNode(t, g, Node{ID: "sw1", Layer: Physical})
