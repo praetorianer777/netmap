@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 )
 
 // ID names a node or a link. Nodes and links share one namespace.
@@ -46,6 +47,8 @@ type Graph struct {
 	links map[ID]Link
 	over  map[ID]map[ID]struct{}
 	under map[ID]map[ID]struct{}
+	attrs map[ID]map[string]Value
+	now   func() time.Time
 }
 
 // New returns an empty graph.
@@ -55,6 +58,8 @@ func New() *Graph {
 		links: map[ID]Link{},
 		over:  map[ID]map[ID]struct{}{},
 		under: map[ID]map[ID]struct{}{},
+		attrs: map[ID]map[string]Value{},
+		now:   time.Now,
 	}
 }
 
