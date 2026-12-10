@@ -15,9 +15,10 @@ import (
 type ID string
 
 var (
-	// ErrEmptyID reports a node or link without an identifier.
+	// ErrEmptyID reports a node, link or location without an identifier.
 	ErrEmptyID = errors.New("empty identifier")
-	// ErrDuplicateID reports an identifier already used by a node or link.
+	// ErrDuplicateID reports an identifier already used by a node or link,
+	// or by another location.
 	ErrDuplicateID = errors.New("identifier already used")
 	// ErrUnknownNode reports a link end that is not a node in the graph.
 	ErrUnknownNode = errors.New("unknown node")
@@ -43,12 +44,15 @@ type Link struct {
 
 // Graph is an in-memory network graph. It is not safe for concurrent use.
 type Graph struct {
-	nodes map[ID]Node
-	links map[ID]Link
-	over  map[ID]map[ID]struct{}
-	under map[ID]map[ID]struct{}
-	attrs map[ID]map[attrKey]Value
-	now   func() time.Time
+	nodes     map[ID]Node
+	links     map[ID]Link
+	over      map[ID]map[ID]struct{}
+	under     map[ID]map[ID]struct{}
+	attrs     map[ID]map[attrKey]Value
+	locations map[ID]Location
+	placed    map[ID]ID
+	inside    map[ID]map[ID]struct{}
+	now       func() time.Time
 	// history lists every accepted change in the order it was made; At
 	// replays it.
 	history []change
@@ -57,12 +61,15 @@ type Graph struct {
 // New returns an empty graph.
 func New() *Graph {
 	return &Graph{
-		nodes: map[ID]Node{},
-		links: map[ID]Link{},
-		over:  map[ID]map[ID]struct{}{},
-		under: map[ID]map[ID]struct{}{},
-		attrs: map[ID]map[attrKey]Value{},
-		now:   time.Now,
+		nodes:     map[ID]Node{},
+		links:     map[ID]Link{},
+		over:      map[ID]map[ID]struct{}{},
+		under:     map[ID]map[ID]struct{}{},
+		attrs:     map[ID]map[attrKey]Value{},
+		locations: map[ID]Location{},
+		placed:    map[ID]ID{},
+		inside:    map[ID]map[ID]struct{}{},
+		now:       time.Now,
 	}
 }
 
