@@ -1,0 +1,17 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: ip-address
+    kind: node
+    layer: l3
+    attributes:
+      - name: vrf
+        description: Routing table the address lives in; "default" for the global table.
+        required: true
+      - name: address
+        description: The IPv4 or IPv6 address, such as 192.0.2.10 or 2001:db8::10.
+        type: ip-address
+        required: true
+      - name: prefix
+        description: Network prefix configured with the address, such as 192.0.2.0/24, which also gives the prefix length.
+        type: ip-prefix
+    identity: [vrf, address]
