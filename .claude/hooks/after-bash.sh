@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 source "$(dirname "$0")/lib.sh"
-cmd=$(jq -r '.tool_input.command // empty')
+in=$(cat)
+cmd=$(jq -r '.tool_input.command // empty' <<<"$in")
+dir_for_bash "$in"
 k=$(issue_key)
 
 if [[ $cmd =~ git[[:space:]]+(checkout[[:space:]]+-b|switch[[:space:]]+-c) && -n $k ]]; then
