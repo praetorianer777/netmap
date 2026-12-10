@@ -111,3 +111,46 @@ func TestRidesOverCycleRejected(t *testing.T) {
 		mustRide(t, g, "l2-over-vxlan", "fiber")
 	})
 }
+
+func TestRidesOverEndsMustExist(t *testing.T) {
+	req.Verifies(t, "NETMAP-R43")
+
+	setup := func(t *testing.T) *Graph {
+		t.Helper()
+		g := New()
+		mustAddNode(t, g, Node{ID: "sw1", Layer: Physical})
+		mustAddNode(t, g, Node{ID: "sw2", Layer: Physical})
+		if err := g.AddLink(Link{ID: "cable1", Layer: Physical, A: "sw1", B: "sw2"}); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+
+	for _, tc := range []struct {
+		name         string
+		upper, lower ID
+	}{
+		{"missing upper", "ghost", "cable1"},
+		{"missing lower", "sw1", "ghost"},
+		{"both missing", "ghost1", "ghost2"},
+		{"empty upper", "", "cable1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := setup(t)
+			err := g.AddRidesOver(tc.upper, tc.lower)
+			if !errors.Is(err, ErrUnknownElement) {
+				t.Fatalf("got %v, want ErrUnknownElement", err)
+			}
+			if len(g.RidesOver(tc.upper)) != 0 || len(g.Carries(tc.lower)) != 0 {
+				t.Error("rejected relation was stored")
+			}
+		})
+	}
+
+	t.Run("node over link and link over node are accepted", func(t *testing.T) {
+		g := setup(t)
+		mustAddNode(t, g, Node{ID: "vtep1", Layer: Overlay})
+		mustRide(t, g, "vtep1", "cable1")
+		mustRide(t, g, "cable1", "sw1")
+	})
+}

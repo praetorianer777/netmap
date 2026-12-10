@@ -20,6 +20,9 @@ var (
 	ErrDuplicateID = errors.New("identifier already used")
 	// ErrUnknownNode reports a link end that is not a node in the graph.
 	ErrUnknownNode = errors.New("unknown node")
+	// ErrUnknownElement reports an identifier that is neither a node nor a
+	// link in the graph.
+	ErrUnknownElement = errors.New("unknown element")
 )
 
 // Node is a device, interface or other element of the network.
@@ -93,12 +96,16 @@ func (g *Graph) checkNewID(kind string, id ID) error {
 	if id == "" {
 		return fmt.Errorf("%s: %w", kind, ErrEmptyID)
 	}
-	_, isNode := g.nodes[id]
-	_, isLink := g.links[id]
-	if isNode || isLink {
+	if g.has(id) {
 		return fmt.Errorf("%s %q: %w", kind, id, ErrDuplicateID)
 	}
 	return nil
+}
+
+func (g *Graph) has(id ID) bool {
+	_, isNode := g.nodes[id]
+	_, isLink := g.links[id]
+	return isNode || isLink
 }
 
 // Node returns the node with the given ID.
