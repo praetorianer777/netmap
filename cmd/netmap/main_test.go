@@ -1,0 +1,103 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/praetorianer777/netmap/internal/req"
+	"github.com/praetorianer777/netmap/web"
+)
+
+func TestSingleBinaryServesUI(t *testing.T) {
+	req.Verifies(t, "NETMAP-R36")
+
+	want, err := fs.ReadFile(web.FS(), "index.html")
+	if err != nil {
+		t.Fatalf("embedded index.html: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	newServer().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / status = %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("GET / Content-Type = %q, want text/html", ct)
+	}
+	if got := rec.Body.String(); got != string(want) {
+		t.Errorf("GET / body differs from embedded index.html:\n%s", got)
+	}
+}
+
+func TestHealthz(t *testing.T) {
+	rec := httptest.NewRecorder()
+	newServer().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "ok\n" {
+		t.Fatalf("GET /healthz = %d %q, want 200 \"ok\\n\"", rec.Code, rec.Body.String())
+	}
+}
+
+func TestListenDefaultsToLoopback(t *testing.T) {
+	cfg, err := parseFlags(nil, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, _, err := net.SplitHostPort(cfg.listen)
+	if err != nil {
+		t.Fatalf("default --listen %q: %v", cfg.listen, err)
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		t.Errorf("default --listen = %q, want a loopback address", cfg.listen)
+	}
+}
+
+func TestParseFlagsRejectsArguments(t *testing.T) {
+	if _, err := parseFlags([]string{"extra"}, io.Discard); err == nil {
+		t.Error("parseFlags accepted a positional argument")
+	}
+}
+
+func TestRunServesUntilCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, []string{"--listen", "127.0.0.1:0"}, pw)
+		pw.Close()
+	}()
+
+	line, err := bufio.NewReader(pr).ReadString('\n')
+	if err != nil {
+		t.Fatalf("reading startup line: %v (run: %v)", err, <-done)
+	}
+	go io.Copy(io.Discard, pr)
+	url := strings.TrimSpace(strings.TrimPrefix(line, "netmap listening on "))
+
+	resp, err := http.Get(url + "/")
+	if err != nil {
+		t.Fatalf("GET %s/: %v", url, err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("GET %s/ status = %d, want 200", url, resp.StatusCode)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("run after cancel: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not return after cancel")
+	}
+}
