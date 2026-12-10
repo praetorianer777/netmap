@@ -55,14 +55,15 @@ func (g *Graph) commit(c change) {
 
 // At returns a new graph holding the state of g as of t: every change made
 // at or before t, with attribute values carrying their original source and
-// time. Changes to the returned graph do not affect g and vice versa. For a
-// t after the latest change, At returns a copy of the current state.
+// time. The returned graph accepts the same types as g. Changes to it do
+// not affect g and vice versa. For a t after the latest change, At returns
+// a copy of the current state.
 //
 // The history is replayed in the order the changes were made and stops at
 // the first change made after t, so the result is always a state the graph
 // actually had, even if the clock went backwards.
 func (g *Graph) At(t time.Time) *Graph {
-	past := New()
+	past := New(g.types)
 	past.now = g.now
 	for _, c := range g.history {
 		if c.at.After(t) {

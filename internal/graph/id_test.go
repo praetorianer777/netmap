@@ -12,7 +12,7 @@ func TestUniqueIDs(t *testing.T) {
 
 	setup := func(t *testing.T) *Graph {
 		t.Helper()
-		g := New()
+		g := New(anyTypes{})
 		mustAddNode(t, g, Node{ID: "sw1", Type: "switch", Layer: Physical})
 		mustAddNode(t, g, Node{ID: "sw2", Layer: Physical})
 		if err := g.AddLink(Link{ID: "cable1", Layer: Physical, A: "sw1", B: "sw2"}); err != nil {

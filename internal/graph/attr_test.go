@@ -13,7 +13,7 @@ func TestValueProvenance(t *testing.T) {
 
 	t0 := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 	clock := t0
-	g := New()
+	g := New(anyTypes{})
 	g.now = func() time.Time { return clock }
 	mustAddNode(t, g, Node{ID: "sw1", Layer: Physical})
 	mustAddNode(t, g, Node{ID: "sw2", Layer: Physical})
@@ -71,7 +71,7 @@ func TestIntendedObservedSeparate(t *testing.T) {
 
 	t0 := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 	clock := t0
-	g := New()
+	g := New(anyTypes{})
 	g.now = func() time.Time { return clock }
 	mustAddNode(t, g, Node{ID: "sw1", Layer: Physical})
 

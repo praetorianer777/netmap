@@ -10,7 +10,7 @@ import (
 func TestImpactTransitive(t *testing.T) {
 	req.Verifies(t, "NETMAP-R12")
 
-	g := New()
+	g := New(anyTypes{})
 	for _, n := range []Node{
 		{ID: "dc1", Layer: Physical},
 		{ID: "dc2", Layer: Physical},
@@ -56,7 +56,7 @@ func TestImpactTransitive(t *testing.T) {
 func TestImpactOfNodeIncludesLinks(t *testing.T) {
 	req.Verifies(t, "NETMAP-R44")
 
-	g := New()
+	g := New(anyTypes{})
 	for _, n := range []Node{
 		{ID: "leaf1", Layer: Physical},
 		{ID: "leaf2", Layer: Physical},
@@ -101,7 +101,7 @@ func TestImpactOfNodeIncludesLinks(t *testing.T) {
 func TestImpactFollowsAffectedNodes(t *testing.T) {
 	req.Verifies(t, "NETMAP-R45")
 
-	g := New()
+	g := New(anyTypes{})
 	for _, n := range []Node{
 		{ID: "leaf1", Layer: Physical},
 		{ID: "leaf2", Layer: Physical},
