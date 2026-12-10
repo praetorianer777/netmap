@@ -47,7 +47,7 @@ type Graph struct {
 	links map[ID]Link
 	over  map[ID]map[ID]struct{}
 	under map[ID]map[ID]struct{}
-	attrs map[ID]map[string]Value
+	attrs map[ID]map[attrKey]Value
 	now   func() time.Time
 }
 
@@ -58,7 +58,7 @@ func New() *Graph {
 		links: map[ID]Link{},
 		over:  map[ID]map[ID]struct{}{},
 		under: map[ID]map[ID]struct{}{},
-		attrs: map[ID]map[string]Value{},
+		attrs: map[ID]map[attrKey]Value{},
 		now:   time.Now,
 	}
 }
