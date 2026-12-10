@@ -21,4 +21,6 @@ types:
         type: boolean
       - name: description
         description: Free text the operator configured on the interface.
+      - name: kind
+        description: What sort of interface it is, such as ethernet, bond, bridge, vlan or tunnel.
     identity: [device, name]
