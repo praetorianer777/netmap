@@ -1,0 +1,28 @@
+{
+  "lldp": {
+    "interface": {
+      "Ethernet12": {
+        "via": "LLDP",
+        "rid": "7",
+        "age": "12 days, 03:14:09",
+        "chassis": {
+          "web01": {
+            "id": {"type": "mac", "value": "3c:ec:ef:10:20:01"},
+            "descr": "Ubuntu 24.04.3 LTS Linux 6.8.0-85-generic #85-Ubuntu SMP PREEMPT_DYNAMIC x86_64",
+            "mgmt-ip": "10.0.0.21",
+            "capability": [
+              {"type": "Bridge", "enabled": false},
+              {"type": "Router", "enabled": false},
+              {"type": "Station", "enabled": true}
+            ]
+          }
+        },
+        "port": {
+          "id": {"type": "mac", "value": "3c:ec:ef:10:20:02"},
+          "descr": "eno1",
+          "ttl": "120"
+        }
+      }
+    }
+  }
+}
