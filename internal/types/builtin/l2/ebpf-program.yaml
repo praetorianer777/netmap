@@ -1,0 +1,27 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: ebpf-program
+    kind: node
+    layer: l2
+    attributes:
+      - name: device
+        description: Hostname of the device the program runs on.
+        required: true
+      - name: interface
+        description: Name of the interface whose traffic the program acts on, such as eth0.
+        required: true
+      - name: hook
+        description: Where on the interface the program is attached, one of xdp, tc-ingress, tc-egress, tcx-ingress or tcx-egress.
+        required: true
+      - name: position
+        description: Place of the program among the programs on the same interface and hook, counted from 1 in the order the kernel runs or lists them.
+        type: integer
+        required: true
+      - name: mode
+        description: How an XDP program is attached, such as driver, generic or offload.
+      - name: program-name
+        description: Name of the program as the kernel reports it.
+      - name: program-id
+        description: Kernel ID of the loaded program; it changes every time the program is loaded again.
+        type: integer
+    identity: [device, interface, hook, position]
