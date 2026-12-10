@@ -33,6 +33,7 @@ func TestBuiltinTypes(t *testing.T) {
 		{"ethernet-link", Link, graph.Physical},
 		{"vlan", Node, graph.L2},
 		{"ip-subnet", Node, graph.L3},
+		{"ip-address", Node, graph.L3},
 		{"vxlan-tunnel", Link, graph.Overlay},
 		{"bgp-session", Link, graph.L3},
 	}
