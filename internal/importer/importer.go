@@ -1,0 +1,86 @@
+// Package importer defines how netmap reads configurations and tool output:
+// an Importer detects whether an input is in its format and turns the input
+// into a Fragment, and a Registry holds the importers the merge engine and
+// the web interface use.
+//
+// To add an importer, create a package that defines a type implementing
+// Importer and registers a value of it, either into the default registry
+// from the package's init function:
+//
+//	func init() {
+//		if err := importer.Register(netplan{}); err != nil {
+//			panic(err)
+//		}
+//	}
+//
+// or into a Registry that the caller builds and passes on. Nothing else
+// changes: the merge engine and the web interface find the importer through
+// the registry.
+package importer
+
+import "github.com/praetorianer777/netmap/internal/graph"
+
+// Confidence says how sure an importer is that an input is in its format,
+// from 0 (not its format) to 1 (certainly its format).
+type Confidence float64
+
+const (
+	// None means the input is not in the importer's format.
+	None Confidence = 0
+	// Certain means the input is in the importer's format beyond doubt.
+	Certain Confidence = 1
+)
+
+// Importer reads one input format, such as netplan YAML or the JSON output
+// of `ip -j addr`.
+type Importer interface {
+	// Name identifies the importer, such as "netplan". It is unique within
+	// a registry and stable across releases, because users pick an importer
+	// by it.
+	Name() string
+	// Detect reports how confident the importer is that input is in its
+	// format. It must be cheap, because every registered importer looks at
+	// every input, and it must not fail or panic: an input it cannot read
+	// gets None. It must not keep or change input.
+	Detect(input []byte) Confidence
+	// Import turns input into a fragment. source names where input came
+	// from, such as "importer:netplan", and goes into the Source of every
+	// attribute value the fragment carries. Import must not touch the graph
+	// or keep or change input; merging the fragment is the merge engine's
+	// job. It returns an error when input is not valid in its format.
+	Import(input []byte, source string) (Fragment, error)
+}
+
+// Fragment is what an import produces before it is merged into the graph:
+// nodes and links with their initial attribute values, and rides-over
+// relations among them. It is plain data and refers to no graph.
+//
+// The IDs in a fragment are local to it: they name elements so that links
+// and rides-over relations can refer to them, and mean nothing outside the
+// fragment. The merge engine maps them to graph IDs by the identity keys of
+// the element types, so an importer need not know which elements the graph
+// already holds.
+type Fragment struct {
+	Nodes     []NodeEntry
+	Links     []LinkEntry
+	RidesOver []RidesOver
+}
+
+// NodeEntry is a node of a fragment with its attribute values.
+type NodeEntry struct {
+	Node  graph.Node
+	Attrs []graph.AttrValue
+}
+
+// LinkEntry is a link of a fragment with its attribute values. The link's
+// A and B are IDs of nodes in the same fragment.
+type LinkEntry struct {
+	Link  graph.Link
+	Attrs []graph.AttrValue
+}
+
+// RidesOver records that the fragment element Upper rides over the fragment
+// element Lower, as graph.Graph.AddRidesOver does.
+type RidesOver struct {
+	Upper, Lower graph.ID
+}
