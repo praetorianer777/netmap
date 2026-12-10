@@ -2,6 +2,7 @@ package types
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -106,5 +107,65 @@ types:
 	}
 	if err := g.SetAttr("u1", graph.Intended, "loopback", "192.0.2.1", "user:alice"); !errors.Is(err, graph.ErrUndeclaredAttribute) {
 		t.Errorf("node attribute on a link: got %v, want ErrUndeclaredAttribute", err)
+	}
+}
+
+func TestRegistryRequired(t *testing.T) {
+	r, err := Load(fstest.MapFS{"x.yaml": {Data: []byte(`
+types:
+  - name: router
+    kind: node
+    layer: l3
+    identity: [hostname]
+    attributes:
+      - {name: vendor}
+      - {name: hostname, required: true}
+      - {name: asn, type: integer, required: true}
+  - name: uplink
+    kind: link
+    layer: l3
+    identity: [circuit-id]
+    attributes: [{name: circuit-id, required: true}, {name: vlan, type: integer}]
+  - name: patch
+    kind: link
+    layer: l3
+    identity: [label]
+    attributes: [{name: label}]
+`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		typeName string
+		want     []string
+	}{
+		{"router", []string{"hostname", "asn"}},
+		{"uplink", []string{"circuit-id"}},
+		{"patch", nil},
+		{"firewall", nil},
+		{"", nil},
+	} {
+		if got := r.Required(tc.typeName); !slices.Equal(got, tc.want) {
+			t.Errorf("Required(%q) = %q, want %q", tc.typeName, got, tc.want)
+		}
+	}
+
+	g := graph.New(r)
+	if err := g.AddNode(graph.Node{ID: "r1", Type: "router", Layer: graph.L3},
+		graph.AttrValue{Name: "hostname", State: graph.Intended, Value: "r1", Source: "user:alice"}); !errors.Is(err, graph.ErrMissingRequired) {
+		t.Errorf("router without asn: got %v, want ErrMissingRequired", err)
+	}
+	for _, id := range []graph.ID{"r1", "r2"} {
+		if err := g.AddNode(graph.Node{ID: id, Type: "router", Layer: graph.L3},
+			graph.AttrValue{Name: "hostname", State: graph.Intended, Value: string(id), Source: "user:alice"},
+			graph.AttrValue{Name: "asn", State: graph.Observed, Value: "65000", Source: "collector:snmp"}); err != nil {
+			t.Fatalf("router %q: %v", id, err)
+		}
+	}
+	if err := g.AddLink(graph.Link{ID: "u1", Type: "uplink", Layer: graph.L3, A: "r1", B: "r2"}); !errors.Is(err, graph.ErrMissingRequired) {
+		t.Errorf("uplink without circuit-id: got %v, want ErrMissingRequired", err)
+	}
+	if err := g.AddLink(graph.Link{ID: "p1", Type: "patch", Layer: graph.L3, A: "r1", B: "r2"}); err != nil {
+		t.Errorf("link of a type without required attributes: %v", err)
 	}
 }

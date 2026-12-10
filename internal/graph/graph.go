@@ -34,6 +34,12 @@ var (
 	// ErrInvalidValue reports an attribute value that does not match the
 	// value type declared for the attribute.
 	ErrInvalidValue = errors.New("invalid value")
+	// ErrMissingRequired reports a node or link added without a value for
+	// an attribute its type marks as required.
+	ErrMissingRequired = errors.New("missing required attribute")
+	// ErrDuplicateValue reports an attribute given twice in the same state
+	// among the initial values of a node or link.
+	ErrDuplicateValue = errors.New("attribute value given twice")
 )
 
 // Types tells the graph which node and link types are defined and which
@@ -49,6 +55,9 @@ type Types interface {
 	// otherwise. Node and link types share one namespace, so typeName alone
 	// names the type.
 	AttrCheck(typeName, attr string) (check func(value string) error, ok bool)
+	// Required returns the attributes that the node or link type typeName
+	// marks as required. It returns nothing for an undefined type.
+	Required(typeName string) []string
 }
 
 // Node is a device, interface or other element of the network.
@@ -103,11 +112,16 @@ func New(types Types) *Graph {
 	}
 }
 
-// AddNode stores n. It stores nothing and returns ErrEmptyID or
-// ErrDuplicateID when n's identifier is empty or taken, ErrInvalidLayer
-// when n has no layer or an unknown one, or ErrUndefinedType when n's type
-// is not a defined node type.
-func (g *Graph) AddNode(n Node) error {
+// AddNode stores n together with its initial attribute values attrs, as
+// one change: a past graph never shows n without them. It stores nothing
+// and returns ErrEmptyID or ErrDuplicateID when n's identifier is empty or
+// taken, ErrInvalidLayer when n has no layer or an unknown one,
+// ErrUndefinedType when n's type is not a defined node type, an error of
+// SetAttr when a value in attrs is not acceptable, ErrDuplicateValue when
+// attrs names one attribute twice in the same state, or ErrMissingRequired
+// when attrs holds neither an intended nor an observed value for an
+// attribute that n's type marks as required.
+func (g *Graph) AddNode(n Node, attrs ...AttrValue) error {
 	if err := g.checkNewID("node", n.ID); err != nil {
 		return err
 	}
@@ -117,16 +131,23 @@ func (g *Graph) AddNode(n Node) error {
 	if !g.types.HasNodeType(n.Type) {
 		return fmt.Errorf("node %q: %w: no node type %q", n.ID, ErrUndefinedType, n.Type)
 	}
-	g.commit(change{kind: nodeAdded, at: g.now(), node: n})
+	at := g.now()
+	initial, err := g.initialAttrs(n.ID, n.Type, attrs, at)
+	if err != nil {
+		return err
+	}
+	g.commit(change{kind: nodeAdded, at: at, node: n, attrs: initial})
 	return nil
 }
 
-// AddLink stores l. It stores nothing and returns ErrEmptyID or
-// ErrDuplicateID when l's identifier is empty or taken, ErrInvalidLayer
-// when l has no layer or an unknown one, ErrUndefinedType when l's type is
-// not a defined link type, or ErrUnknownNode when A or B is not a node in
-// the graph.
-func (g *Graph) AddLink(l Link) error {
+// AddLink stores l together with its initial attribute values attrs, as
+// one change: a past graph never shows l without them. It stores nothing
+// and returns ErrEmptyID or ErrDuplicateID when l's identifier is empty or
+// taken, ErrInvalidLayer when l has no layer or an unknown one,
+// ErrUndefinedType when l's type is not a defined link type,
+// ErrUnknownNode when A or B is not a node in the graph, or the errors
+// AddNode returns for attrs.
+func (g *Graph) AddLink(l Link, attrs ...AttrValue) error {
 	if err := g.checkNewID("link", l.ID); err != nil {
 		return err
 	}
@@ -141,7 +162,12 @@ func (g *Graph) AddLink(l Link) error {
 			return fmt.Errorf("link %q: %w: %q", l.ID, ErrUnknownNode, end)
 		}
 	}
-	g.commit(change{kind: linkAdded, at: g.now(), link: l})
+	at := g.now()
+	initial, err := g.initialAttrs(l.ID, l.Type, attrs, at)
+	if err != nil {
+		return err
+	}
+	g.commit(change{kind: linkAdded, at: at, link: l, attrs: initial})
 	return nil
 }
 
