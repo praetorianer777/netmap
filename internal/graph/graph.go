@@ -4,13 +4,21 @@ package graph
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 )
 
-// ID names a node or a link.
+// ID names a node or a link. Nodes and links share one namespace.
 type ID string
+
+var (
+	// ErrEmptyID reports a node or link without an identifier.
+	ErrEmptyID = errors.New("empty identifier")
+	// ErrDuplicateID reports an identifier already used by a node or link.
+	ErrDuplicateID = errors.New("identifier already used")
+)
 
 // Node is a device, interface or other element of the network.
 type Node struct {
@@ -45,9 +53,13 @@ func New() *Graph {
 	}
 }
 
-// AddNode stores n. It returns ErrInvalidLayer, and stores nothing, when
-// n has no layer or an unknown one.
+// AddNode stores n. It stores nothing and returns ErrEmptyID or
+// ErrDuplicateID when n's identifier is empty or taken, or ErrInvalidLayer
+// when n has no layer or an unknown one.
 func (g *Graph) AddNode(n Node) error {
+	if err := g.checkNewID("node", n.ID); err != nil {
+		return err
+	}
 	if !n.Layer.Valid() {
 		return fmt.Errorf("node %q: %w: %q", n.ID, ErrInvalidLayer, n.Layer)
 	}
@@ -55,13 +67,29 @@ func (g *Graph) AddNode(n Node) error {
 	return nil
 }
 
-// AddLink stores l. It returns ErrInvalidLayer, and stores nothing, when
-// l has no layer or an unknown one.
+// AddLink stores l. It stores nothing and returns ErrEmptyID or
+// ErrDuplicateID when l's identifier is empty or taken, or ErrInvalidLayer
+// when l has no layer or an unknown one.
 func (g *Graph) AddLink(l Link) error {
+	if err := g.checkNewID("link", l.ID); err != nil {
+		return err
+	}
 	if !l.Layer.Valid() {
 		return fmt.Errorf("link %q: %w: %q", l.ID, ErrInvalidLayer, l.Layer)
 	}
 	g.links[l.ID] = l
+	return nil
+}
+
+func (g *Graph) checkNewID(kind string, id ID) error {
+	if id == "" {
+		return fmt.Errorf("%s: %w", kind, ErrEmptyID)
+	}
+	_, isNode := g.nodes[id]
+	_, isLink := g.links[id]
+	if isNode || isLink {
+		return fmt.Errorf("%s %q: %w", kind, id, ErrDuplicateID)
+	}
 	return nil
 }
 
