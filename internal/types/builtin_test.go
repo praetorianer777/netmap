@@ -32,6 +32,7 @@ func TestBuiltinTypes(t *testing.T) {
 		{"optical-channel", Link, graph.Optical},
 		{"ethernet-link", Link, graph.Physical},
 		{"vlan", Node, graph.L2},
+		{"ebpf-program", Node, graph.L2},
 		{"ip-subnet", Node, graph.L3},
 		{"ip-address", Node, graph.L3},
 		{"vxlan-tunnel", Link, graph.Overlay},

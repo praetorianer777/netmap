@@ -1,0 +1,49 @@
+[{
+        "xdp": [{
+                "devname": "data1",
+                "ifindex": 3,
+                "mode": "driver",
+                "id": 412
+            }
+        ],
+        "tc": [{
+                "devname": "bond0",
+                "ifindex": 6,
+                "kind": "clsact/ingress",
+                "name": "lb_ingress:[518]",
+                "id": 518
+            },{
+                "devname": "bond0",
+                "ifindex": 6,
+                "kind": "clsact/ingress",
+                "name": "ratelimit.o:[classifier]",
+                "id": 519
+            },{
+                "devname": "bond0",
+                "ifindex": 6,
+                "kind": "clsact/egress",
+                "name": "lb_egress:[520]",
+                "id": 520
+            },{
+                "devname": "vxlan42",
+                "ifindex": 9,
+                "kind": "tcx/ingress",
+                "name": "vx_policy",
+                "prog_id": 601,
+                "prog_flags": [],
+                "link_flags": []
+            }
+        ],
+        "flow_dissector": [{
+                "id": 77
+            }
+        ],
+        "netfilter": [{
+                "pf": 2,
+                "hook": "prerouting",
+                "prio": -128,
+                "prog_id": 88
+            }
+        ]
+    }
+]
