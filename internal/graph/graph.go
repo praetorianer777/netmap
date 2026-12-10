@@ -18,6 +18,8 @@ var (
 	ErrEmptyID = errors.New("empty identifier")
 	// ErrDuplicateID reports an identifier already used by a node or link.
 	ErrDuplicateID = errors.New("identifier already used")
+	// ErrUnknownNode reports a link end that is not a node in the graph.
+	ErrUnknownNode = errors.New("unknown node")
 )
 
 // Node is a device, interface or other element of the network.
@@ -68,14 +70,20 @@ func (g *Graph) AddNode(n Node) error {
 }
 
 // AddLink stores l. It stores nothing and returns ErrEmptyID or
-// ErrDuplicateID when l's identifier is empty or taken, or ErrInvalidLayer
-// when l has no layer or an unknown one.
+// ErrDuplicateID when l's identifier is empty or taken, ErrInvalidLayer
+// when l has no layer or an unknown one, or ErrUnknownNode when A or B is
+// not a node in the graph.
 func (g *Graph) AddLink(l Link) error {
 	if err := g.checkNewID("link", l.ID); err != nil {
 		return err
 	}
 	if !l.Layer.Valid() {
 		return fmt.Errorf("link %q: %w: %q", l.ID, ErrInvalidLayer, l.Layer)
+	}
+	for _, end := range []ID{l.A, l.B} {
+		if _, ok := g.nodes[end]; !ok {
+			return fmt.Errorf("link %q: %w: %q", l.ID, ErrUnknownNode, end)
+		}
 	}
 	g.links[l.ID] = l
 	return nil
