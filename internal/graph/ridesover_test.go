@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -56,4 +57,57 @@ func mustRide(t *testing.T, g *Graph, upper, lower ID) {
 	if err := g.AddRidesOver(upper, lower); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestRidesOverCycleRejected(t *testing.T) {
+	req.Verifies(t, "NETMAP-R11")
+
+	setup := func(t *testing.T) *Graph {
+		t.Helper()
+		g := New()
+		for _, n := range []Node{
+			{ID: "fiber", Layer: Optical},
+			{ID: "lambda", Layer: Optical},
+			{ID: "eth", Layer: Physical},
+			{ID: "vlan", Layer: L2},
+		} {
+			mustAddNode(t, g, n)
+		}
+		mustRide(t, g, "lambda", "fiber")
+		mustRide(t, g, "eth", "lambda")
+		mustRide(t, g, "vlan", "eth")
+		return g
+	}
+
+	for _, tc := range []struct {
+		name         string
+		upper, lower ID
+	}{
+		{"self", "eth", "eth"},
+		{"direct", "eth", "vlan"},
+		{"through other elements", "fiber", "vlan"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := setup(t)
+			err := g.AddRidesOver(tc.upper, tc.lower)
+			if !errors.Is(err, ErrCycle) {
+				t.Fatalf("AddRidesOver(%s, %s) = %v, want ErrCycle", tc.upper, tc.lower, err)
+			}
+			if got := g.RidesOver(tc.upper); slices.Contains(got, tc.lower) {
+				t.Errorf("rejected relation was stored: RidesOver(%s) = %v", tc.upper, got)
+			}
+			if got := g.Carries(tc.lower); slices.Contains(got, tc.upper) {
+				t.Errorf("rejected relation was stored: Carries(%s) = %v", tc.lower, got)
+			}
+		})
+	}
+
+	t.Run("layers nest in any order without a cycle", func(t *testing.T) {
+		g := setup(t)
+		mustAddNode(t, g, Node{ID: "vxlan", Layer: Overlay})
+		mustAddNode(t, g, Node{ID: "l2-over-vxlan", Layer: L2})
+		mustRide(t, g, "vxlan", "vlan")
+		mustRide(t, g, "l2-over-vxlan", "vxlan")
+		mustRide(t, g, "l2-over-vxlan", "fiber")
+	})
 }
