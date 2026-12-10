@@ -24,6 +24,9 @@ var (
 	// ErrUnknownIdentityKey reports an identity key that names no declared
 	// attribute of its type.
 	ErrUnknownIdentityKey = errors.New("identity key is not a declared attribute")
+	// ErrMissingIdentity reports a type that names no identity key, so its
+	// elements could not be recognised again on re-import.
+	ErrMissingIdentity = errors.New("missing identity")
 	// ErrDuplicateType reports a type name defined more than once, in one
 	// file or across files.
 	ErrDuplicateType = errors.New("type defined twice")
@@ -54,7 +57,7 @@ type Type struct {
 	// Attributes lists the declared attributes in file order.
 	Attributes []Attribute
 	// Identity names the attributes whose values identify an element of
-	// this type, such as "serial" or "hostname".
+	// this type, such as "serial" or "hostname". It is never empty.
 	Identity []string
 }
 
@@ -118,8 +121,8 @@ type attrDoc struct {
 // key "types" and may contain several YAML documents. Unknown fields are
 // an error. Load returns no registry if any definition is invalid; the
 // error names the file and type and wraps ErrMissingName, ErrUnknownKind,
-// graph.ErrInvalidLayer, ErrUnknownIdentityKey, ErrDuplicateType or
-// ErrDuplicateAttribute.
+// graph.ErrInvalidLayer, ErrMissingIdentity, ErrUnknownIdentityKey,
+// ErrDuplicateType or ErrDuplicateAttribute.
 func Load(fsys fs.FS) (*Registry, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
@@ -206,6 +209,9 @@ func (d typeDoc) parse() (Type, error) {
 		}
 		declared[a.Name] = true
 		t.Attributes = append(t.Attributes, Attribute{Name: a.Name, Description: a.Description})
+	}
+	if len(d.Identity) == 0 {
+		return Type{}, ErrMissingIdentity
 	}
 	for _, k := range d.Identity {
 		if !declared[k] {
