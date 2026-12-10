@@ -31,6 +31,10 @@ Evidence: after CI on `main` is green, read the `requirement-evidence` artifact
 its requirement in exciter: test, result, commit, CI run link. Never change the
 requirement's status.
 
+Found during work: a gap, edge case or needed behaviour that no requirement
+covers becomes a new Draft requirement first (step 1 of New feature); leave it
+out of the current change and name it in the issue comment.
+
 Bug: armature issue only, with steps, expected and actual result, and where seen.
 
 Decision: stator page "Decisions" in `NETMAP`: date, decision, why, who decided.
