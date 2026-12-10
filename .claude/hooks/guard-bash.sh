@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 source "$(dirname "$0")/lib.sh"
-cmd=$(jq -r '.tool_input.command // empty')
+in=$(cat)
+cmd=$(jq -r '.tool_input.command // empty' <<<"$in")
+dir_for_bash "$in"
 b=$(branch)
 
 # Merging is allowed only through GitHub auto-merge, which waits for the
