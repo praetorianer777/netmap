@@ -116,25 +116,41 @@ type attrDoc struct {
 	Description string `yaml:"description"`
 }
 
-// Load reads every file ending in .yaml or .yml in the top directory of
-// fsys and returns the types they define. A file holds a list under the
-// key "types" and may contain several YAML documents. Unknown fields are
-// an error. Load returns no registry if any definition is invalid; the
-// error names the file and type and wraps ErrMissingName, ErrUnknownKind,
-// graph.ErrInvalidLayer, ErrMissingIdentity, ErrUnknownIdentityKey,
-// ErrDuplicateType or ErrDuplicateAttribute.
+// Load reads every file ending in .yaml or .yml in fsys and in all of its
+// subdirectories and returns the types they define. Files and directories
+// whose names start with a dot are skipped, and symbolic links to
+// directories are not followed. Files are read in the order of
+// fs.WalkDir. A file holds a list under the key "types" and may contain
+// several YAML documents. Unknown fields are an error. Load returns no
+// registry if any definition is invalid; the error names the file by its
+// slash-separated path within fsys, such as "optical/fibre.yaml", and the
+// type, and wraps ErrMissingName, ErrUnknownKind, graph.ErrInvalidLayer,
+// ErrMissingIdentity, ErrUnknownIdentityKey, ErrDuplicateType or
+// ErrDuplicateAttribute.
 func Load(fsys fs.FS) (*Registry, error) {
-	entries, err := fs.ReadDir(fsys, ".")
+	var files []string
+	err := fs.WalkDir(fsys, ".", func(path string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := e.Name()
+		if path != "." && strings.HasPrefix(name, ".") {
+			if e.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !e.IsDir() && (strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")) {
+			files = append(files, path)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, fmt.Errorf("read type definitions: %w", err)
 	}
 	r := &Registry{nodes: map[string]Type{}, links: map[string]Type{}}
 	definedIn := map[string]string{}
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !(strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")) {
-			continue
-		}
+	for _, name := range files {
 		docs, err := readFile(fsys, name)
 		if err != nil {
 			return nil, err
