@@ -1,0 +1,23 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: bgp-session
+    kind: link
+    layer: l3
+    attributes:
+      - name: local-address
+        description: Address the session is sourced from.
+        type: ip-address
+        required: true
+      - name: peer-address
+        description: Address of the neighbour.
+        type: ip-address
+        required: true
+      - name: local-as
+        description: Autonomous system number on the local side.
+        type: integer
+      - name: peer-as
+        description: Autonomous system number of the neighbour.
+        type: integer
+      - name: address-family
+        description: Address family carried, such as ipv4-unicast or l2vpn-evpn.
+    identity: [local-address, peer-address]

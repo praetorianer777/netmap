@@ -1,0 +1,19 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: vxlan-tunnel
+    kind: link
+    layer: overlay
+    attributes:
+      - name: source-vtep
+        description: Address of the tunnel endpoint that encapsulates.
+        type: ip-address
+        required: true
+      - name: remote-vtep
+        description: Address of the tunnel endpoint at the far end.
+        type: ip-address
+        required: true
+      - name: vni
+        description: VXLAN network identifier carried in the tunnel.
+        type: integer
+        required: true
+    identity: [source-vtep, remote-vtep, vni]

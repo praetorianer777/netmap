@@ -1,0 +1,19 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: ip-subnet
+    kind: node
+    layer: l3
+    attributes:
+      - name: vrf
+        description: Routing table the subnet lives in; "default" for the global table.
+        required: true
+      - name: prefix
+        description: Network prefix, such as 192.0.2.0/24 or 2001:db8::/64.
+        type: ip-prefix
+        required: true
+      - name: gateway
+        description: Default gateway address of the subnet.
+        type: ip-address
+      - name: description
+        description: What the subnet is used for.
+    identity: [vrf, prefix]
