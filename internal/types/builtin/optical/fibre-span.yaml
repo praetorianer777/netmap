@@ -1,0 +1,17 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: fibre-span
+    kind: link
+    layer: optical
+    attributes:
+      - name: span-id
+        description: Identifier of the span in the fibre inventory.
+        required: true
+      - name: length-m
+        description: Length of the fibre in metres.
+        type: integer
+      - name: fibre-type
+        description: Fibre standard, such as G.652.D.
+      - name: owner
+        description: Carrier or company that owns or leases the fibre.
+    identity: [span-id]

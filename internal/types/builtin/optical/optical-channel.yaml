@@ -1,0 +1,18 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: optical-channel
+    kind: link
+    layer: optical
+    attributes:
+      - name: circuit-id
+        description: Identifier of the channel in the optical network.
+        required: true
+      - name: frequency-ghz
+        description: Centre frequency in gigahertz, such as 193100.
+        type: integer
+      - name: bandwidth-gbps
+        description: Line rate in gigabits per second.
+        type: integer
+      - name: modulation
+        description: Modulation format, such as DP-QPSK.
+    identity: [circuit-id]
