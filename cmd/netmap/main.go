@@ -22,6 +22,7 @@ import (
 	"github.com/praetorianer777/netmap/internal/importer"
 	_ "github.com/praetorianer777/netmap/internal/importer/bpftool"
 	_ "github.com/praetorianer777/netmap/internal/importer/iproute2"
+	_ "github.com/praetorianer777/netmap/internal/importer/kubectl"
 	_ "github.com/praetorianer777/netmap/internal/importer/lldpd"
 	_ "github.com/praetorianer777/netmap/internal/importer/netplan"
 	"github.com/praetorianer777/netmap/internal/store"

@@ -1,0 +1,13 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: k8s-node
+    kind: node
+    layer: l3
+    attributes:
+      - name: cluster
+        description: Name of the Kubernetes cluster, as the user gave it on import.
+        required: true
+      - name: name
+        description: Name of the node in the cluster, such as worker-1.
+        required: true
+    identity: [cluster, name]
