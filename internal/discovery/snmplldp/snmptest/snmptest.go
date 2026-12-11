@@ -28,6 +28,12 @@ type Agent struct {
 	authPass  string
 	privPass  string
 	engineID  string
+	// authKey and privKey are the USM keys localized to engineID. Start
+	// derives them before the agent serves: deriving a key hashes a
+	// mebibyte, and doing that inside the first request made that request
+	// outlast short client timeouts on a busy machine under -race.
+	authKey []byte
+	privKey []byte
 	// Requests counts the messages the agent received.
 	Requests atomic.Int64
 	done     chan struct{}
@@ -84,6 +90,11 @@ func Start(t *testing.T, addrs []string) (uint16, []*Agent) {
 				done:      make(chan struct{}),
 			}
 			agents[i] = a
+			keys := a.usmWithoutKeys()
+			if err := keys.InitSecurityKeys(); err != nil {
+				t.Fatalf("derive USM keys: %v", err)
+			}
+			a.authKey, a.privKey = keys.SecretKey, keys.PrivacyKey
 			go a.serve()
 			t.Cleanup(func() {
 				a.conn.Close()
@@ -173,15 +184,11 @@ func (a *Agent) handle(msg []byte) ([]byte, error) {
 		}).MarshalMsg()
 	}
 
-	usm := a.usm()
-	if err := usm.InitSecurityKeys(); err != nil {
-		return nil, err
-	}
 	dec := &gosnmp.GoSNMP{
 		Version:            gosnmp.Version3,
 		SecurityModel:      gosnmp.UserSecurityModel,
 		MsgFlags:           gosnmp.AuthPriv,
-		SecurityParameters: usm,
+		SecurityParameters: a.usm(),
 	}
 	req, err := dec.SnmpDecodePacket(msg)
 	if err != nil {
@@ -214,9 +221,6 @@ func (a *Agent) handle(msg []byte) ([]byte, error) {
 	reply := a.usm()
 	reply.AuthoritativeEngineBoots = 1
 	reply.AuthoritativeEngineTime = 100
-	if err := reply.InitSecurityKeys(); err != nil {
-		return nil, err
-	}
 	reply.PrivacyParameters = []byte(fmt.Sprintf("salt%04d", a.Requests.Load()%10000))
 	return (&gosnmp.SnmpPacket{
 		Version:            gosnmp.Version3,
@@ -232,6 +236,12 @@ func (a *Agent) handle(msg []byte) ([]byte, error) {
 }
 
 func (a *Agent) usm() *gosnmp.UsmSecurityParameters {
+	u := a.usmWithoutKeys()
+	u.SecretKey, u.PrivacyKey = a.authKey, a.privKey
+	return u
+}
+
+func (a *Agent) usmWithoutKeys() *gosnmp.UsmSecurityParameters {
 	return &gosnmp.UsmSecurityParameters{
 		AuthoritativeEngineID:    a.engineID,
 		UserName:                 a.user,
