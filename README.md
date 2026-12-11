@@ -50,7 +50,9 @@ definitions go into `./types`, or the folder named by `--types-dir` or
 ## Signing in
 
 On the loopback address netmap asks nobody to sign in: only the local
-machine can reach it. When it listens on an address other machines can
+machine can reach it. Web pages open in a browser on that machine cannot
+change anything either: a change must come from netmap's own page and be
+addressed to `localhost` or a loopback address, or netmap refuses it. When it listens on an address other machines can
 reach, every request to the API needs a signed-in user, and netmap refuses
 to start until the data folder holds at least one. Add a user with
 

@@ -120,7 +120,9 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 // each confirmed import and the positions after each change to them. When
 // signIn is not nil, the API answers only requests signed in with it; the
 // web interface's files and /healthz hold nothing of the graph and answer
-// everyone, so that a browser can load the sign-in form.
+// everyone, so that a browser can load the sign-in form. A nil signIn
+// means netmap listens on the local machine only, and the API then refuses
+// changes addressed to any host but the local machine.
 func newServer(live *types.Live, st *store.Store, signIn *auth.Auth) http.Handler {
 	h, _ := newServerAPI(live, st, signIn)
 	return h
@@ -133,6 +135,8 @@ func newServerAPI(live *types.Live, st *store.Store, signIn *auth.Auth) (http.Ha
 	apiHandler := api.NewForGraph(st.Graph(), live, importer.Default(), st.Sync)
 	if signIn != nil {
 		apiHandler.RequireSignIn(signIn)
+	} else {
+		apiHandler.OnlyLocalHosts()
 	}
 	stored := st.Positions()
 	initial := make(map[graph.ID]api.Position, len(stored))
