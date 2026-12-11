@@ -38,9 +38,16 @@ type change struct {
 	attrs        map[attrKey]Value
 }
 
-// commit applies c, which the caller has validated, and appends it to the
-// history.
+// commit applies c, which the caller has validated, appends it to the
+// history and hands it to the OnCommit function.
 func (g *Graph) commit(c change) {
+	g.apply(c)
+	if g.onCommit != nil {
+		g.onCommit(toRecord(c))
+	}
+}
+
+func (g *Graph) apply(c change) {
 	switch c.kind {
 	case nodeAdded:
 		g.nodes[c.node.ID] = c.node
@@ -109,7 +116,7 @@ func (g *Graph) At(t time.Time) *Graph {
 		if c.at.After(t) {
 			break
 		}
-		past.commit(c)
+		past.apply(c)
 	}
 	return past
 }

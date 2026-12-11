@@ -21,6 +21,7 @@ import (
 	_ "github.com/praetorianer777/netmap/internal/importer/iproute2"
 	_ "github.com/praetorianer777/netmap/internal/importer/lldpd"
 	_ "github.com/praetorianer777/netmap/internal/importer/netplan"
+	"github.com/praetorianer777/netmap/internal/store"
 	"github.com/praetorianer777/netmap/internal/types"
 	"github.com/praetorianer777/netmap/web"
 )
@@ -34,6 +35,8 @@ const shutdownTimeout = 10 * time.Second
 const (
 	defaultTypesDir = "./types"
 	typesDirEnv     = "NETMAP_TYPES_DIR"
+	defaultDataDir  = "./data"
+	dataDirEnv      = "NETMAP_DATA_DIR"
 )
 
 type config struct {
@@ -43,6 +46,7 @@ type config struct {
 	// or environment, so that a missing folder is a mistake rather than a
 	// fresh install.
 	typesDirSet bool
+	dataDir     string
 }
 
 func main() {
@@ -60,6 +64,7 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	fs.SetOutput(out)
 	fs.StringVar(&cfg.listen, "listen", defaultListen, "address to serve the web interface on")
 	fs.StringVar(&cfg.typesDir, "types-dir", "", "folder of user type definitions, reloaded on change (default $"+typesDirEnv+", else "+defaultTypesDir+")")
+	fs.StringVar(&cfg.dataDir, "data-dir", "", "folder the graph and its history are kept in, created if missing (default $"+dataDirEnv+", else "+defaultDataDir+")")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
@@ -75,6 +80,12 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	if !cfg.typesDirSet {
 		cfg.typesDir = defaultTypesDir
 	}
+	if cfg.dataDir == "" {
+		cfg.dataDir = os.Getenv(dataDirEnv)
+	}
+	if cfg.dataDir == "" {
+		cfg.dataDir = defaultDataDir
+	}
 	if fs.NArg() > 0 {
 		return config{}, fmt.Errorf("unexpected arguments: %v", fs.Args())
 	}
@@ -82,11 +93,11 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 }
 
 // newServer serves the web interface, the API under /api/ and /healthz.
-// The API holds the graph in memory, so it starts empty on every start.
-func newServer(live *types.Live) http.Handler {
+// The API serves the graph of st and saves it after each confirmed import.
+func newServer(live *types.Live, st *store.Store) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", web.Handler())
-	apiHandler := api.New(live, importer.Default())
+	apiHandler := api.NewForGraph(st.Graph(), live, importer.Default(), st.Sync)
 	// ServeMux refuses a method-less "/api/" next to "GET /", so the API is
 	// mounted once per method it may answer.
 	for _, m := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
@@ -112,15 +123,29 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	out = &lockedWriter{w: out}
+	var warnings []string
+	st, err := store.Open(cfg.dataDir, live, func(msg string) { warnings = append(warnings, msg) })
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := st.Close(); err != nil {
+			fmt.Fprintln(out, "netmap:", err)
+		}
+	}()
 	ln, err := net.Listen("tcp", cfg.listen)
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: newServer(live), ReadHeaderTimeout: 10 * time.Second}
-	out = &lockedWriter{w: out}
+	srv := &http.Server{Handler: newServer(live, st), ReadHeaderTimeout: 10 * time.Second}
 	fmt.Fprintf(out, "netmap listening on http://%s\n", ln.Addr())
 	r := live.Registry()
 	fmt.Fprintf(out, "netmap: %d types, watching %s\n", len(r.NodeTypes())+len(r.LinkTypes()), cfg.typesDir)
+	fmt.Fprintf(out, "netmap: history in %s\n", st.Path())
+	for _, w := range warnings {
+		fmt.Fprintln(out, "netmap:", w)
+	}
 
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	watched := make(chan struct{})

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/praetorianer777/netmap/internal/req"
+	"github.com/praetorianer777/netmap/internal/store"
 	"github.com/praetorianer777/netmap/internal/types"
 	"github.com/praetorianer777/netmap/web"
 )
@@ -25,7 +26,7 @@ func TestSingleBinaryServesUI(t *testing.T) {
 		t.Fatalf("embedded index.html: %v", err)
 	}
 	rec := httptest.NewRecorder()
-	newServer(testTypes(t)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	newTestServer(t).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET / status = %d, want 200", rec.Code)
@@ -40,7 +41,7 @@ func TestSingleBinaryServesUI(t *testing.T) {
 
 func TestHealthz(t *testing.T) {
 	rec := httptest.NewRecorder()
-	newServer(testTypes(t)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	newTestServer(t).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if rec.Code != http.StatusOK || rec.Body.String() != "ok\n" {
 		t.Fatalf("GET /healthz = %d %q, want 200 \"ok\\n\"", rec.Code, rec.Body.String())
 	}
@@ -72,7 +73,7 @@ func TestRunServesUntilCancelled(t *testing.T) {
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, []string{"--listen", "127.0.0.1:0"}, pw)
+		done <- run(ctx, []string{"--listen", "127.0.0.1:0", "--data-dir", t.TempDir()}, pw)
 		pw.Close()
 	}()
 
@@ -112,8 +113,19 @@ func testTypes(t *testing.T) *types.Live {
 	return live
 }
 
+func newTestServer(t *testing.T) http.Handler {
+	t.Helper()
+	live := testTypes(t)
+	st, err := store.Open(t.TempDir(), live, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return newServer(live, st)
+}
+
 func TestServesAPI(t *testing.T) {
-	srv := newServer(testTypes(t))
+	srv := newTestServer(t)
 	for _, path := range []string{"/api/v1/graph", "/api/v1/importers", "/api/v1/openapi.json"} {
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
