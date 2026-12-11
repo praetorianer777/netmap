@@ -2,6 +2,7 @@ package graph_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -127,7 +128,7 @@ func TestMalformedObservedValuesAreKeptAndFlagged(t *testing.T) {
 				}
 			}
 
-			drift := gr.Drift()
+			drift := malformedDrift(gr, graph.DriftQuery{})
 			if len(drift) != len(malformed) {
 				t.Fatalf("Drift() = %+v, want exactly the %d malformed observed values", drift, len(malformed))
 			}
@@ -144,7 +145,7 @@ func TestMalformedObservedValuesAreKeptAndFlagged(t *testing.T) {
 					t.Errorf("Drift()[%d].Intended = %+v, want none", i, d.Intended)
 				}
 			}
-			if got := gr.DriftOf(graph.DriftQuery{Attrs: []string{"mtu"}}); len(got) != 1 || got[0].ID != "r1" {
+			if got := malformedDrift(gr, graph.DriftQuery{Attrs: []string{"mtu"}}); len(got) != 1 || got[0].ID != "r1" {
 				t.Errorf("DriftOf(mtu) = %+v, want only the malformed MTU of r1", got)
 			}
 		})
@@ -157,10 +158,16 @@ func TestMalformedObservedValuesAreKeptAndFlagged(t *testing.T) {
 		if why := g.Malformed("r2", graph.Observed, "shutdown"); why != "" {
 			t.Errorf("Malformed after a valid value = %q, want none", why)
 		}
-		for _, d := range g.Drift() {
+		for _, d := range malformedDrift(g, graph.DriftQuery{}) {
 			if d.ID == "r2" {
 				t.Errorf("Drift() still lists %+v", d)
 			}
 		}
+	})
+}
+
+func malformedDrift(g *graph.Graph, q graph.DriftQuery) []graph.Drift {
+	return slices.DeleteFunc(g.DriftOf(q), func(d graph.Drift) bool {
+		return g.Malformed(d.ID, graph.Observed, d.Name) == ""
 	})
 }

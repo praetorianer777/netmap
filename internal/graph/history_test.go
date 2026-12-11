@@ -143,7 +143,7 @@ func TestGraphAtPastTime(t *testing.T) {
 			}
 			var want []Drift
 			if tc.driftObserved != nil {
-				want = []Drift{{ID: "sw1", Name: "mtu", Intended: intendedMTU, Observed: *tc.driftObserved}}
+				want = []Drift{{ID: "sw1", Name: "mtu", Kind: DriftMismatch, Intended: intendedMTU, Observed: *tc.driftObserved}}
 			}
 			if got := p.Drift(); !slices.Equal(got, want) {
 				t.Errorf("Drift() = %+v, want %+v", got, want)

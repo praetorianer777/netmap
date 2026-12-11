@@ -48,10 +48,10 @@ func TestDriftReport(t *testing.T) {
 	set("sw2", Observed, "serial", "ABC123", "collector:snmp")
 
 	want := []Drift{
-		{"cable1", "speed", Value{"100G", "user:alice", t0}, Value{"10G", "collector:lldp", t1}},
-		{"sw1", "hostname", Value{"sw1.fra1", "importer:netplan", t0}, Value{"sw1-fra1", "collector:snmp", t1}},
-		{"sw1", "mtu", Value{"9216", "user:alice", t0}, Value{"1500", "collector:snmp", t1}},
-		{"sw2", "mtu", Value{"9216", "user:alice", t0}, Value{"1500", "collector:snmp", t1}},
+		{ID: "cable1", Name: "speed", Kind: DriftMismatch, Intended: Value{"100G", "user:alice", t0}, Observed: Value{"10G", "collector:lldp", t1}},
+		{ID: "sw1", Name: "hostname", Kind: DriftMismatch, Intended: Value{"sw1.fra1", "importer:netplan", t0}, Observed: Value{"sw1-fra1", "collector:snmp", t1}},
+		{ID: "sw1", Name: "mtu", Kind: DriftMismatch, Intended: Value{"9216", "user:alice", t0}, Observed: Value{"1500", "collector:snmp", t1}},
+		{ID: "sw2", Name: "mtu", Kind: DriftMismatch, Intended: Value{"9216", "user:alice", t0}, Observed: Value{"1500", "collector:snmp", t1}},
 	}
 
 	for _, tc := range []struct {
@@ -60,7 +60,7 @@ func TestDriftReport(t *testing.T) {
 		want []Drift
 	}{
 		{
-			name: "differing values on nodes and links are listed with both sides, equal and one-sided ones are not",
+			name: "differing values on nodes and links are listed as mismatches with both sides, equal ones are not",
 			want: want,
 		},
 		{
@@ -77,7 +77,8 @@ func TestDriftReport(t *testing.T) {
 			if tc.mod != nil {
 				tc.mod()
 			}
-			if got := g.Drift(); !slices.Equal(got, tc.want) {
+			got := slices.DeleteFunc(g.Drift(), func(d Drift) bool { return d.Kind != DriftMismatch })
+			if !slices.Equal(got, tc.want) {
 				t.Errorf("Drift() =\n%+v\nwant\n%+v", got, tc.want)
 			}
 		})

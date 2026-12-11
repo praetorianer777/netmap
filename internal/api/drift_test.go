@@ -129,3 +129,26 @@ func TestDriftShowsMalformedObservedValues(t *testing.T) {
 		}
 	}
 }
+
+func TestDriftShowsIntendedValuesNeverObserved(t *testing.T) {
+	s := newTestServer(t)
+	c := client{t: t, s: s, doc: openAPIDoc(t)}
+
+	if err := s.g.AddNode(graph.Node{ID: "sw1", Type: "switch", Layer: graph.Physical},
+		graph.AttrValue{Name: "hostname", State: graph.Observed, Value: "sw1", Source: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.g.SetAttr("sw1", graph.Intended, "model", "QFX5120", "user:alice"); err != nil {
+		t.Fatal(err)
+	}
+
+	var got driftReportJSON
+	c.do(http.MethodGet, "/drift", "", http.StatusOK, &got)
+	if len(got.Drift) != 1 {
+		t.Fatalf("GET drift = %+v, want the model never observed", got.Drift)
+	}
+	if d := got.Drift[0]; d.ID != "sw1" || d.Name != "model" || d.Kind != graph.DriftNeverObserved ||
+		d.Intended == nil || d.Intended.Value != "QFX5120" || d.Observed != nil {
+		t.Errorf("GET drift [0] = %+v, want sw1 model never observed with intended QFX5120 and no observed value", d)
+	}
+}
