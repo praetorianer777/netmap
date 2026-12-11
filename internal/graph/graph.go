@@ -66,11 +66,19 @@ type Types interface {
 	Required(typeName string) []string
 }
 
+// UnknownSource is the source the graph records for an element, relation,
+// location or placement added without one, such as those in a history
+// written before netmap recorded their sources.
+const UnknownSource = "unknown"
+
 // Node is a device, interface or other element of the network.
 type Node struct {
 	ID    ID
 	Type  string
 	Layer Layer
+	// Source names the importer, collector or person that added the node,
+	// as for Value.Source. AddNode stores UnknownSource when it is empty.
+	Source string
 }
 
 // Link connects the nodes A and B.
@@ -79,6 +87,8 @@ type Link struct {
 	Type  string
 	Layer Layer
 	A, B  ID
+	// Source names who added the link, as for Node.
+	Source string
 }
 
 // Graph is an in-memory network graph. It is not safe for concurrent use.
@@ -91,8 +101,12 @@ type Graph struct {
 	locations map[ID]Location
 	placed    map[ID]ID
 	inside    map[ID]map[ID]struct{}
-	types     Types
-	now       func() time.Time
+	// rideSource and placeSource hold the sources of rides-over relations
+	// and placements, which have no struct of their own to carry them.
+	rideSource  map[[2]ID]string
+	placeSource map[ID]string
+	types       Types
+	now         func() time.Time
 	// history lists every accepted change in the order it was made; At
 	// replays it.
 	history  []change
@@ -106,21 +120,24 @@ func New(types Types) *Graph {
 		panic("graph.New: nil Types")
 	}
 	return &Graph{
-		nodes:     map[ID]Node{},
-		links:     map[ID]Link{},
-		over:      map[ID]map[ID]struct{}{},
-		under:     map[ID]map[ID]struct{}{},
-		attrs:     map[ID]map[attrKey]Value{},
-		locations: map[ID]Location{},
-		placed:    map[ID]ID{},
-		inside:    map[ID]map[ID]struct{}{},
-		types:     types,
-		now:       time.Now,
+		nodes:       map[ID]Node{},
+		links:       map[ID]Link{},
+		over:        map[ID]map[ID]struct{}{},
+		under:       map[ID]map[ID]struct{}{},
+		attrs:       map[ID]map[attrKey]Value{},
+		locations:   map[ID]Location{},
+		placed:      map[ID]ID{},
+		inside:      map[ID]map[ID]struct{}{},
+		rideSource:  map[[2]ID]string{},
+		placeSource: map[ID]string{},
+		types:       types,
+		now:         time.Now,
 	}
 }
 
 // AddNode stores n together with its initial attribute values attrs, as
-// one change: a past graph never shows n without them. It stores nothing
+// one change: a past graph never shows n without them. n.Source records
+// who added n; an empty one is stored as UnknownSource. It stores nothing
 // and returns ErrEmptyID or ErrDuplicateID when n's identifier is empty or
 // taken, ErrInvalidLayer when n has no layer or an unknown one,
 // ErrUndefinedType when n's type is not a defined node type, an error of
@@ -143,17 +160,18 @@ func (g *Graph) AddNode(n Node, attrs ...AttrValue) error {
 	if err != nil {
 		return err
 	}
+	n.Source = sourceOr(n.Source)
 	g.commit(change{kind: nodeAdded, at: at, node: n, attrs: initial})
 	return nil
 }
 
 // AddLink stores l together with its initial attribute values attrs, as
-// one change: a past graph never shows l without them. It stores nothing
-// and returns ErrEmptyID or ErrDuplicateID when l's identifier is empty or
-// taken, ErrInvalidLayer when l has no layer or an unknown one,
-// ErrUndefinedType when l's type is not a defined link type,
-// ErrUnknownNode when A or B is not a node in the graph, or the errors
-// AddNode returns for attrs.
+// one change: a past graph never shows l without them. l.Source records
+// who added l as for AddNode. It stores nothing and returns ErrEmptyID or
+// ErrDuplicateID when l's identifier is empty or taken, ErrInvalidLayer
+// when l has no layer or an unknown one, ErrUndefinedType when l's type is
+// not a defined link type, ErrUnknownNode when A or B is not a node in the
+// graph, or the errors AddNode returns for attrs.
 func (g *Graph) AddLink(l Link, attrs ...AttrValue) error {
 	if err := g.checkNewID("link", l.ID); err != nil {
 		return err
@@ -174,8 +192,16 @@ func (g *Graph) AddLink(l Link, attrs ...AttrValue) error {
 	if err != nil {
 		return err
 	}
+	l.Source = sourceOr(l.Source)
 	g.commit(change{kind: linkAdded, at: at, link: l, attrs: initial})
 	return nil
+}
+
+func sourceOr(source string) string {
+	if source == "" {
+		return UnknownSource
+	}
+	return source
 }
 
 func (g *Graph) checkNewID(kind string, id ID) error {

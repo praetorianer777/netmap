@@ -51,9 +51,12 @@ type Location struct {
 	// Parent is the location one level above, such as the site of a
 	// building. A region has no parent.
 	Parent ID
+	// Source names who added the location, as for Node.
+	Source string
 }
 
-// AddLocation stores loc. It stores nothing and returns ErrEmptyID or
+// AddLocation stores loc. loc.Source records who added it; an empty one is
+// stored as UnknownSource. It stores nothing and returns ErrEmptyID or
 // ErrDuplicateID when loc's identifier is empty or taken by another
 // location, ErrInvalidLevel when loc has no level or an unknown one,
 // ErrUnknownLocation when its parent is not a location in the graph, or
@@ -87,16 +90,19 @@ func (g *Graph) AddLocation(loc Location) error {
 				loc.ID, ErrInvalidParent, loc.Level, levels[i-1], parent.Level, parent.ID)
 		}
 	}
+	loc.Source = sourceOr(loc.Source)
 	g.commit(change{kind: locationAdded, at: g.changeTime(), location: loc})
 	return nil
 }
 
-// Place puts the node id into the location loc. A node is in at most one
-// location: placing a placed node again moves it. Placing it where it
-// already is changes nothing. It stores nothing and returns ErrUnknownNode
+// Place puts the node id into the location loc and records source as who
+// placed it; an empty source is stored as UnknownSource. A node is in at
+// most one location: placing a placed node again moves it and records the
+// new source. Placing it where it already is changes nothing, not even the
+// source. It stores nothing and returns ErrUnknownNode
 // when id is not a node in the graph or ErrUnknownLocation when loc is not
 // a location in the graph.
-func (g *Graph) Place(id, loc ID) error {
+func (g *Graph) Place(id, loc ID, source string) error {
 	if _, ok := g.nodes[id]; !ok {
 		return fmt.Errorf("place %q in %q: %w: %q", id, loc, ErrUnknownNode, id)
 	}
@@ -106,7 +112,7 @@ func (g *Graph) Place(id, loc ID) error {
 	if g.placed[id] == loc {
 		return nil
 	}
-	g.commit(change{kind: nodePlaced, at: g.changeTime(), id: id, place: loc})
+	g.commit(change{kind: nodePlaced, at: g.changeTime(), id: id, place: loc, source: sourceOr(source)})
 	return nil
 }
 
@@ -130,14 +136,22 @@ func (g *Graph) LocationOf(id ID) (Location, bool) {
 	return g.locations[loc], true
 }
 
+// PlacementSource returns who placed the node id in its current location,
+// and false when id is placed nowhere.
+func (g *Graph) PlacementSource(id ID) (string, bool) {
+	src, ok := g.placeSource[id]
+	return src, ok
+}
+
 // NodesIn returns the nodes placed directly in the location loc, ordered by
 // ID. Nodes in locations below loc are not included.
 func (g *Graph) NodesIn(loc ID) []ID { return sortedKeys(g.inside[loc]) }
 
-func (g *Graph) place(id, loc ID) {
+func (g *Graph) place(id, loc ID, source string) {
 	if old, ok := g.placed[id]; ok {
 		delete(g.inside[old], id)
 	}
 	g.placed[id] = loc
+	g.placeSource[id] = source
 	addEdge(g.inside, loc, id)
 }

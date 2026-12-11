@@ -249,7 +249,7 @@ func apply(g *graph.Graph, f importer.Fragment) error {
 		}
 	}
 	for _, r := range f.RidesOver {
-		if err := g.AddRidesOver(r.Upper, r.Lower); err != nil {
+		if err := g.AddRidesOver(r.Upper, r.Lower, "user:test"); err != nil {
 			return err
 		}
 	}

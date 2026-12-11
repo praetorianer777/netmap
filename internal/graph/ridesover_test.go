@@ -54,7 +54,7 @@ func TestRidesOverStored(t *testing.T) {
 
 func mustRide(t *testing.T, g *Graph, upper, lower ID) {
 	t.Helper()
-	if err := g.AddRidesOver(upper, lower); err != nil {
+	if err := g.AddRidesOver(upper, lower, "user:test"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -89,7 +89,7 @@ func TestRidesOverCycleRejected(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := setup(t)
-			err := g.AddRidesOver(tc.upper, tc.lower)
+			err := g.AddRidesOver(tc.upper, tc.lower, "user:test")
 			if !errors.Is(err, ErrCycle) {
 				t.Fatalf("AddRidesOver(%s, %s) = %v, want ErrCycle", tc.upper, tc.lower, err)
 			}
@@ -137,7 +137,7 @@ func TestRidesOverEndsMustExist(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := setup(t)
-			err := g.AddRidesOver(tc.upper, tc.lower)
+			err := g.AddRidesOver(tc.upper, tc.lower, "user:test")
 			if !errors.Is(err, ErrUnknownElement) {
 				t.Fatalf("got %v, want ErrUnknownElement", err)
 			}
