@@ -21,7 +21,8 @@ interface Props {
  * does not name its host, the form asks for the host's name and posts the
  * input again with it. When several importers recognise the input equally
  * well, the form names them all and posts the input again with the one the
- * user chooses.
+ * user chooses. An optional network field names the isolated network, such
+ * as a site or customer, that the input's addresses belong to.
  */
 export function ImportForm({ onConfirmed }: Props) {
 	const ids = useId();
@@ -29,6 +30,7 @@ export function ImportForm({ onConfirmed }: Props) {
 	const [file, setFile] = useState<File>();
 	const [askHost, setAskHost] = useState(false);
 	const [host, setHost] = useState("");
+	const [network, setNetwork] = useState("");
 	const [candidates, setCandidates] = useState<string[]>([]);
 	const [format, setFormat] = useState("");
 	const [staged, setStaged] = useState<StagedImport>();
@@ -43,6 +45,7 @@ export function ImportForm({ onConfirmed }: Props) {
 		setFile(undefined);
 		setAskHost(false);
 		setHost("");
+		setNetwork("");
 		setCandidates([]);
 		setFormat("");
 		setStaged(undefined);
@@ -76,7 +79,12 @@ export function ImportForm({ onConfirmed }: Props) {
 		setError(undefined);
 		try {
 			setStaged(
-				await stageImport(input, askHost ? host : undefined, format),
+				await stageImport(
+					input,
+					askHost ? host : undefined,
+					format,
+					network,
+				),
 			);
 		} catch (err) {
 			if (
@@ -192,6 +200,14 @@ export function ImportForm({ onConfirmed }: Props) {
 				ref={fileRef}
 				type="file"
 				onChange={(e) => setFile(e.target.files?.[0])}
+			/>
+			<label htmlFor={`${ids}-network`}>Network (optional)</label>
+			<input
+				id={`${ids}-network`}
+				value={network}
+				onChange={(e) => setNetwork(e.target.value)}
+				placeholder="default"
+				className="rounded border border-slate-300 p-1"
 			/>
 			{candidates.length > 0 && (
 				<fieldset ref={formatRef} className="flex flex-col gap-1">
