@@ -121,7 +121,7 @@ func newTestServer(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	return newServer(live, st)
+	return newServer(live, st, nil)
 }
 
 func TestServesAPI(t *testing.T) {
