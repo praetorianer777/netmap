@@ -292,3 +292,24 @@ func TestSecondOpenIsRefused(t *testing.T) {
 	s = open(t, dir)
 	must(t, s.Close())
 }
+
+// noTypes defines no type, as after a reload that removed every type the
+// stored graph uses.
+type noTypes struct{ anyTypes }
+
+func (noTypes) HasNodeType(string) bool { return false }
+func (noTypes) HasLinkType(string) bool { return false }
+
+func TestGraphOfUndefinedTypesOpens(t *testing.T) {
+	dir := t.TempDir()
+	writeHistory(t, dir)
+	s, err := Open(dir, noTypes{}, func(msg string) { t.Errorf("unexpected warning: %s", msg) })
+	if err != nil {
+		t.Fatalf("open with the stored types no longer defined: %v", err)
+	}
+	defer s.Close()
+	nodes, _ := s.Graph().UndefinedTypes()
+	if len(nodes) != 3 {
+		t.Errorf("got %d nodes of undefined types, want 3", len(nodes))
+	}
+}
