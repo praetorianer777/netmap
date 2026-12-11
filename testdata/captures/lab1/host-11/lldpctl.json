@@ -1,0 +1,65 @@
+{
+  "lldp": {
+    "interface": {
+      "enp6s0": {
+        "via": "LLDP",
+        "rid": "1",
+        "age": "0 day, 00:00:12",
+        "chassis": {
+          "host-01": {
+            "id": {
+              "type": "mac",
+              "value": "02:00:00:00:00:49"
+            },
+            "descr": "description 1",
+            "mgmt-ip": [
+              "10.168.92.238",
+              "fe80::ff:fe00:49"
+            ],
+            "capability": [
+              {
+                "type": "Bridge",
+                "enabled": true
+              },
+              {
+                "type": "Router",
+                "enabled": true
+              }
+            ]
+          }
+        },
+        "port": {
+          "id": {
+            "type": "local",
+            "value": "Port 14"
+          },
+          "descr": "description 62",
+          "ttl": "120"
+        },
+        "vlan": {
+          "vlan-id": "1",
+          "pvid": true
+        },
+        "lldp-med": {
+          "device-type": "Network Connectivity Device",
+          "capability": [
+            {
+              "type": "Capabilities",
+              "available": true
+            },
+            {
+              "type": "MDI/PSE",
+              "available": true
+            }
+          ],
+          "poe": {
+            "device-type": "PSE",
+            "source": "Primary Power Source",
+            "priority": "high",
+            "power": "25500"
+          }
+        }
+      }
+    }
+  }
+}
