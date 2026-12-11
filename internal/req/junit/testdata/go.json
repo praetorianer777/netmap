@@ -1,0 +1,12 @@
+{"Action":"run","Package":"example/a","Test":"TestPass"}
+{"Action":"output","Package":"example/a","Test":"TestPass","Output":"    a_test.go:9: netmap-requirement: DEMO-R1\n"}
+{"Action":"pass","Package":"example/a","Test":"TestPass","Elapsed":0.25}
+{"Action":"run","Package":"example/a","Test":"TestFail"}
+{"Action":"output","Package":"example/a","Test":"TestFail","Output":"    a_test.go:14: netmap-requirement: DEMO-R2\n"}
+{"Action":"output","Package":"example/a","Test":"TestFail","Output":"    a_test.go:15: got 1, want 2\n"}
+{"Action":"fail","Package":"example/a","Test":"TestFail","Elapsed":0.5}
+{"Action":"run","Package":"example/a","Test":"TestSkip"}
+{"Action":"skip","Package":"example/a","Test":"TestSkip","Elapsed":0}
+{"Action":"fail","Package":"example/a","Elapsed":0.8}
+{"Action":"output","Package":"example/b","Output":"# example/b\nb.go:3:1: syntax error\n"}
+{"Action":"fail","Package":"example/b","Elapsed":0}
