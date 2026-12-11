@@ -16,6 +16,12 @@ func (r *Registry) HasLinkType(name string) bool {
 	return ok
 }
 
+// TypeLayer returns the layer of the node or link type typeName in r.
+func (r *Registry) TypeLayer(typeName string) (graph.Layer, bool) {
+	t, ok := r.anyType(typeName)
+	return t.Layer, ok
+}
+
 // AttrCheck reports whether the node or link type typeName in r declares
 // the attribute attr and, if so, returns the Check of its value type.
 func (r *Registry) AttrCheck(typeName, attr string) (func(value string) error, bool) {
