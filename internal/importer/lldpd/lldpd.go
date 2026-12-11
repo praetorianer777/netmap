@@ -26,6 +26,16 @@
 // device and then interface name as a, so that one cable reported from
 // both of its hosts yields the same identity and merges into one link.
 //
+// A neighbour that is the local host itself is left out, with its link and
+// the local interface it was heard on: lldpd on a Proxmox host hears the
+// host on every firewall bridge port of its virtual machines. A neighbour
+// is the local host when its system name equals the host's name, compared
+// without case and, when one of the two has no domain, by the short name
+// alone; or when its chassis ID is the host's own. The host's own chassis
+// IDs are those of the neighbours its name matched and, when the input
+// carries the top-level "local-chassis" of `lldpctl show chassis`, the
+// chassis listed there.
+//
 // Not imported: the chassis and port descriptions as attributes, TTL, VLAN,
 // power and LLDP-MED details, and the age and protocol of the neighbour.
 package lldpd
@@ -82,7 +92,7 @@ func (Importer) Detect(input []byte) importer.Confidence {
 	if !bytes.Contains(input, []byte(`"lldp"`)) {
 		return importer.None
 	}
-	sections, err := parse(input)
+	sections, _, err := parse(input)
 	if err != nil {
 		return importer.None
 	}
@@ -94,28 +104,75 @@ func (Importer) Detect(input []byte) importer.Confidence {
 	return importer.None
 }
 
-func parse(input []byte) ([]map[string]any, error) {
+// parse returns the sections of the top-level "lldp" and the top-level
+// object itself.
+func parse(input []byte) ([]map[string]any, map[string]any, error) {
 	var doc any
 	if err := json.Unmarshal(input, &doc); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	top, ok := doc.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("%w: top level is not an object", ErrInvalid)
+		return nil, nil, fmt.Errorf("%w: top level is not an object", ErrInvalid)
 	}
 	raw, ok := top["lldp"]
 	if !ok {
-		return nil, fmt.Errorf("%w: no top-level lldp", ErrInvalid)
+		return nil, nil, fmt.Errorf("%w: no top-level lldp", ErrInvalid)
 	}
 	var sections []map[string]any
 	for _, v := range list(raw) {
 		s, ok := v.(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("%w: lldp is not an object", ErrInvalid)
+			return nil, nil, fmt.Errorf("%w: lldp is not an object", ErrInvalid)
 		}
 		sections = append(sections, s)
 	}
-	return sections, nil
+	return sections, top, nil
+}
+
+// localChassis returns the chassis IDs listed under the top-level
+// "local-chassis" that `lldpctl -f json show chassis` prints, in its json
+// or json0 form.
+func localChassis(top map[string]any) ([]string, error) {
+	var ids []string
+	for _, v := range list(top["local-chassis"]) {
+		lc, ok := v.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%w: local-chassis is not an object", ErrInvalid)
+		}
+		for _, c := range list(lc["chassis"]) {
+			m, ok := c.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("%w: local chassis is not an object", ErrInvalid)
+			}
+			_, body, err := chassis(m)
+			if err != nil {
+				return nil, fmt.Errorf("%w: local chassis: %w", ErrInvalid, err)
+			}
+			if id := text(body["id"]); id != "" {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids, nil
+}
+
+// sameHost reports whether the system name a neighbour reports names the
+// host: equal without case, or with equal short names when one of the two
+// carries no domain. An IP address is compared whole.
+func sameHost(name, host string) bool {
+	if name == "" || host == "" {
+		return false
+	}
+	if strings.EqualFold(name, host) {
+		return true
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false
+	}
+	ns, nd, _ := strings.Cut(name, ".")
+	hs, hd, _ := strings.Cut(host, ".")
+	return strings.EqualFold(ns, hs) && (nd == "" || hd == "")
 }
 
 // list reads lldpctl's habit of giving one item as itself and several as
@@ -169,6 +226,7 @@ func enabled(v any) bool {
 type neighbour struct {
 	local     string
 	host      string
+	sysName   string
 	chassisID string
 	mgmt      string
 	typ       string
@@ -201,12 +259,45 @@ func (imp Importer) Import(input []byte, source string) (importer.Fragment, erro
 // fragment. It returns an error wrapping ErrInvalid when input is not JSON,
 // has no top-level "lldp", or holds a neighbour entry without a local
 // interface name, chassis, port ID, or a system name or chassis ID, or with
-// a management address or MAC port ID that does not parse, and else
+// a management address or MAC port ID that does not parse, or a
+// local-chassis that is not an object, and else
 // importer.ErrHostNeeded when host is empty.
 func (Importer) ImportHost(input []byte, source, host string) (importer.Fragment, error) {
-	sections, err := parse(input)
+	sections, top, err := parse(input)
 	if err != nil {
 		return importer.Fragment{}, err
+	}
+	own, err := localChassis(top)
+	if err != nil {
+		return importer.Fragment{}, err
+	}
+	var neighbours []neighbour
+	for _, s := range sections {
+		for _, v := range list(s["interface"]) {
+			entries, err := interfaces(v)
+			if err != nil {
+				return importer.Fragment{}, err
+			}
+			for _, e := range entries {
+				n, err := read(e.name, e.body)
+				if err != nil {
+					return importer.Fragment{}, err
+				}
+				neighbours = append(neighbours, n)
+			}
+		}
+	}
+	if host == "" {
+		return importer.Fragment{}, importer.ErrHostNeeded
+	}
+	self := map[string]bool{}
+	for _, id := range own {
+		self[id] = true
+	}
+	for _, n := range neighbours {
+		if n.chassisID != "" && sameHost(n.sysName, host) {
+			self[n.chassisID] = true
+		}
 	}
 	b := &builder{
 		source: source,
@@ -219,23 +310,11 @@ func (Importer) ImportHost(input []byte, source, host string) (importer.Fragment
 		Node:  graph.Node{ID: "server", Type: TypeServer, Layer: graph.Physical},
 		Attrs: []graph.AttrValue{b.value("hostname", b.host)},
 	})
-	for _, s := range sections {
-		for _, v := range list(s["interface"]) {
-			entries, err := interfaces(v)
-			if err != nil {
-				return importer.Fragment{}, err
-			}
-			for _, e := range entries {
-				n, err := read(e.name, e.body)
-				if err != nil {
-					return importer.Fragment{}, err
-				}
-				b.add(n)
-			}
+	for _, n := range neighbours {
+		if sameHost(n.sysName, host) || self[n.chassisID] {
+			continue
 		}
-	}
-	if host == "" {
-		return importer.Fragment{}, importer.ErrHostNeeded
+		b.add(n)
 	}
 	return b.frag, nil
 }
@@ -283,6 +362,7 @@ func read(local string, e map[string]any) (neighbour, error) {
 		return neighbour{}, fmt.Errorf("%w: interface %q: %w", ErrInvalid, local, err)
 	}
 	n.chassisID = text(body["id"])
+	n.sysName = host
 	n.host = cmp.Or(host, n.chassisID)
 	if n.host == "" {
 		return neighbour{}, fmt.Errorf("%w: interface %q: neighbour has neither system name nor chassis ID", ErrInvalid, local)
