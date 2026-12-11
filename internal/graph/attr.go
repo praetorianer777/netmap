@@ -56,7 +56,7 @@ func (g *Graph) SetAttr(id ID, state State, name, value, source string) error {
 	if err := g.checkAttr(id, g.typeOf(id), AttrValue{name, state, value, source}); err != nil {
 		return err
 	}
-	v := Value{Value: value, Source: source, At: g.now()}
+	v := Value{Value: value, Source: source, At: g.changeTime()}
 	g.commit(change{kind: attrSet, at: v.At, id: id, key: attrKey{name, state}, value: v})
 	return nil
 }

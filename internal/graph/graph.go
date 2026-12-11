@@ -131,7 +131,7 @@ func (g *Graph) AddNode(n Node, attrs ...AttrValue) error {
 	if !g.types.HasNodeType(n.Type) {
 		return fmt.Errorf("node %q: %w: no node type %q", n.ID, ErrUndefinedType, n.Type)
 	}
-	at := g.now()
+	at := g.changeTime()
 	initial, err := g.initialAttrs(n.ID, n.Type, attrs, at)
 	if err != nil {
 		return err
@@ -162,7 +162,7 @@ func (g *Graph) AddLink(l Link, attrs ...AttrValue) error {
 			return fmt.Errorf("link %q: %w: %q", l.ID, ErrUnknownNode, end)
 		}
 	}
-	at := g.now()
+	at := g.changeTime()
 	initial, err := g.initialAttrs(l.ID, l.Type, attrs, at)
 	if err != nil {
 		return err
