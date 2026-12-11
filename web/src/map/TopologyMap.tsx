@@ -3,6 +3,7 @@ import {
   Background,
   Controls,
   MiniMap,
+  Panel,
   ReactFlow,
   useEdgesState,
   useNodesState,
@@ -15,7 +16,7 @@ import { fetchGraph, type Graph, type Layer, type Location } from '../api';
 import { collapse, collapsedVisible } from './collapse';
 import { ElementNode, layerFill } from './ElementNode';
 import { LAYERS, showNode, visibleElements } from './filter';
-import { layout, type ElementNode as ElementNodeType } from './layout';
+import { drawableLinks, layout, type ElementNode as ElementNodeType } from './layout';
 import { OVERVIEW_MIN_NODES, OverviewCanvas, type NodeAt } from './OverviewCanvas';
 import { fetchPositions, placeStored, savePositions } from './positions';
 import { useCollapsedSites } from './useCollapsedSites';
@@ -54,7 +55,8 @@ const keepPositions: OnNodeDrag<ElementNodeType> = (_event, _node, dragged) => {
  * expand it. Nodes in placements count as placed there when sites collapse.
  * Escape ends the selection, as a click on the empty map does.
  * Selecting a node or link highlights what it rides over and tells
- * onSelectNode which node, if any, is selected. A
+ * onSelectNode which node, if any, is selected. Links with an end that is
+ * not in the graph are left out, and the map says how many. A
  * large graph zoomed out is drawn on a canvas, where nodes keep their place
  * but are neither labelled nor draggable.
  */
@@ -70,6 +72,7 @@ export function TopologyMap({
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | Error>('loading');
   const [graph, setGraph] = useState<Graph>();
+  const leftOut = useMemo(() => (graph ? graph.links.length - drawableLinks(graph).length : 0), [graph]);
   const placed = useMemo(() => withPlacements(graph, placements), [graph, placements]);
   const view = useMemo(() => collapse(placed ?? noGraph, locations, collapsedSites), [placed, locations, collapsedSites]);
   const sited = useCollapsedSites(view, edges, setNodes, onExpandSite);
@@ -179,6 +182,11 @@ export function TopologyMap({
       {!overview && <MiniMap pannable zoomable nodeColor={(n) => layerFill[(n as ElementNodeType).data.layer]} />}
       {large && (
         <OverviewCanvas nodes={shown.nodes} edges={shown.edges} active={overview} onOverview={setZoomedOut} pick={pick} />
+      )}
+      {leftOut > 0 && (
+        <Panel position="top-center" role="status" className="rounded bg-amber-50 px-3 py-1 text-sm text-amber-800 shadow">
+          Left out {leftOut === 1 ? '1 link' : `${leftOut} links`} whose end node is missing.
+        </Panel>
       )}
     </ReactFlow>
   );
