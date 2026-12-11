@@ -244,6 +244,8 @@ func boundary(c byte, kind string) bool {
 		return !isAlnum(c) && c != ':'
 	case "env":
 		return !isEnvChar(c)
+	case "version":
+		return !isAlnum(c) && c != '.'
 	}
 	return !isAlnum(c)
 }
@@ -275,7 +277,7 @@ func (m *Mapper) leaks(files []*input) map[string]int {
 		texts = append(texts, strings.ToLower(f.name+"\n"+string(f.out)))
 	}
 	found := map[string]int{}
-	for _, kind := range []string{"ipv4", "ipv6", "mac", "host", "domain", "k8s name", "image", "env", "mount path", "file"} {
+	for _, kind := range []string{"ipv4", "ipv6", "mac", "host", "domain", "k8s name", "image", "env", "mount path", "file", "version"} {
 		for real := range m.reals[kind] {
 			if m.fakeSet[real] || kind == "domain" && !strings.Contains(real, ".") {
 				continue
@@ -301,6 +303,14 @@ func (m *Mapper) leaks(files []*input) map[string]int {
 						break next
 					}
 				}
+			}
+		}
+	}
+	for _, w := range platformWords {
+		for _, t := range texts {
+			if contains(t, w, "host") {
+				found["platform word"]++
+				break
 			}
 		}
 	}

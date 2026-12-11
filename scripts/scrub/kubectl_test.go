@@ -132,7 +132,8 @@ func TestScrubKubectlHidesSoftware(t *testing.T) {
 	}
 	for _, real := range []string{"nextcloud", "postgres", "cloudnative", "fakevendor", "cloudfarm", "coredns", "library",
 		"28.0.1", "16.1", "4.5.2", "1.11.1", "1111111111", "/var/www", "html", "config.php", "db-pass", "db-creds",
-		"/run/", "-sa\"", "migrate", "occ", "upgrade", "set -e", "docker.io", "ghcr.io", "registry.k8s.io"} {
+		"/run/", "-sa\"", "migrate", "occ", "upgrade", "set -e", "docker.io", "ghcr.io", "registry.k8s.io",
+		"ubuntu", "22.04", "5.15.0", "containerd", "k3s", "cattle", "rancher", "helm", "1.28.5", "1.7.11", "3.9.2", "2222222222"} {
 		if strings.Contains(strings.ToLower(name+"\n"+text), real) {
 			t.Errorf("real value %q left in the output", real)
 		}
@@ -211,9 +212,17 @@ func TestScrubKubectlHidesSoftware(t *testing.T) {
 	}
 	tag := strings.TrimPrefix(str(app, "spec", "containers", 0, "image"), "image-01:")
 	if str(deploy, "metadata", "labels", "app.kubernetes.io/version") != tag ||
-		str(deploy, "metadata", "labels", "helm.sh/chart") == "" ||
-		!strings.HasPrefix(str(deploy, "metadata", "labels", "helm.sh/chart"), str(deploy, "metadata", "name")+"-") {
+		!regexp.MustCompile(`"`+regexp.QuoteMeta(str(deploy, "metadata", "name"))+`-\d+\.0"`).MatchString(text) {
 		t.Error("version or chart not replaced consistently")
+	}
+	for _, w := range []string{"k3s", "cattle", "rancher", "helm", "containerd", "ubuntu"} {
+		if regexp.MustCompile(`(?i)(^|[^a-z0-9])` + w + `([^a-z0-9]|$)`).MatchString(text) {
+			t.Errorf("platform word %q left in the output", w)
+		}
+	}
+	check := newMapper()
+	if n := check.leaks([]*input{{name: "x.json", out: []byte(`{"managed-by":"Helm"}`)}}); n["platform word"] != 1 {
+		t.Error("self-check misses a platform word")
 	}
 
 	ctr := dig(app, "spec", "containers", 0)
@@ -235,6 +244,29 @@ func TestScrubKubectlHidesSoftware(t *testing.T) {
 	if !strings.HasPrefix(str(app, "spec", "initContainers", 0, "command", 2), "script-") ||
 		str(app, "spec", "initContainers", 0, "command", 0) != "/bin/sh" {
 		t.Error("script not replaced or plain command changed")
+	}
+	node := byKind["Node"][0]
+	want := map[string]string{"kubeletVersion": "v1.0.0", "kubeProxyVersion": "v1.0.0", "containerRuntimeVersion": "runtime://1.0.0",
+		"kernelVersion": "1.0.0", "osImage": "Linux", "architecture": "amd64", "operatingSystem": "linux"}
+	for k, v := range want {
+		if got := str(node, "status", "nodeInfo", k); got != v {
+			t.Errorf("nodeInfo %s = %q, want %q", k, got, v)
+		}
+	}
+	if id := str(app, "status", "containerStatuses", 0, "containerID"); !regexp.MustCompile(`^runtime://[0-9a-f]{64}$`).MatchString(id) {
+		t.Errorf("container id %q not neutral", id)
+	}
+	if a := str(ctr, "args", 3); !regexp.MustCompile(`^--min-client=\d+\.0$`).MatchString(a) {
+		t.Errorf("version in argument not replaced: %q", a)
+	}
+	check = newMapper()
+	check.k8sVersion("v1.28.5+k3s1")
+	check.k8sVersion("1.28.5")
+	if n := check.leaks([]*input{{name: "x.json", out: []byte(`{"v":"v1.28.5+k3s1","ip":"10.1.28.5"}`)}}); n["version"] != 1 {
+		t.Errorf("self-check counts %d surviving versions, want 1", n["version"])
+	}
+	if n := check.leaks([]*input{{name: "x.json", out: []byte(`{"ip":"10.1.28.5","fake":"1.0"}`)}}); n["version"] != 0 {
+		t.Error("self-check takes an address for a version")
 	}
 	if p := str(ing, "spec", "rules", 0, "http", "paths", 0, "path"); !strings.HasPrefix(p, "/path-") {
 		t.Errorf("ingress path %q kept", p)

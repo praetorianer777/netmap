@@ -25,13 +25,13 @@ var (
 		"tls", "certs", "cert", "main", "init", "server", "worker", "sidecar", "proxy", "storage", "backup",
 		"database", "shared", "static", "media", "etc", "var", "usr", "bin", "lib", "local", "run", "home",
 		"opt", "srv", "mnt", "dev", "proc", "sys", "yaml", "yml", "json", "conf", "toml", "ini", "txt", "env",
-		"crt", "pem", "key", "kube", "system", "public", "node", "lease", "root", "true", "false", "helm",
+		"crt", "pem", "key", "kube", "system", "public", "node", "lease", "root", "true", "false",
 		"values", "namespace", "labels", "annotations", "token", "ca.crt", "name", "uid")
 	genericPaths      = set("/", "/tmp", "/dev/shm", "/var/run/secrets/kubernetes.io/serviceaccount", "/healthz", "/readyz", "/livez", "/health", "/ready", "/metrics", "/ping")
 	genericLabelNames = set("app", "k8s-app", "name", "component", "release", "tier", "version", "instance",
 		"part-of", "pod-template-hash", "controller-revision-hash", "job-name", "controller-uid", "pod-template-generation")
-	keptLabelPrefixes = []string{"kubernetes.io", "k8s.io", "helm.sh", "cattle.io", "prometheus.io"}
-	keptLabelValues   = set("true", "false", "linux", "windows", "amd64", "arm64", "arm", "Helm", "k3s",
+	keptLabelPrefixes = []string{"kubernetes.io", "k8s.io"}
+	keptLabelValues   = set("true", "false", "linux", "windows", "amd64", "arm64", "arm",
 		"Reconcile", "EnsureExists", "endpointslice-controller.k8s.io", "endpointslicemirroring-controller.k8s.io")
 	// k8sKept fields hold Kubernetes enums, quantities, times and addresses;
 	// they get the generic treatment, which only replaces addresses and ids.
@@ -43,10 +43,12 @@ var (
 		"scheme", "qosClass", "preemptionPolicy", "phase", "pathType", "sessionAffinity", "ipFamilyPolicy",
 		"ipFamilies", "internalTrafficPolicy", "externalTrafficPolicy", "addressType", "whenScaled",
 		"whenDeleted", "podManagementPolicy", "maxSurge", "maxUnavailable", "partition", "fieldPath",
-		"mountPropagation", "procMount", "architecture", "operatingSystem", "kernelVersion", "osImage",
-		"containerRuntimeVersion", "kubeletVersion", "kubeProxyVersion", "uid", "machineID", "systemUUID",
+		"mountPropagation", "procMount", "architecture", "operatingSystem", "uid", "machineID", "systemUUID",
 		"bootID", "address", "addresses", "ip", "hostIP", "podIP", "clusterIP", "clusterIPs", "externalIPs",
-		"loadBalancerIP", "podCIDR", "podCIDRs", "providerID", "containerID", "divisor", "resource")
+		"loadBalancerIP", "podCIDR", "podCIDRs", "divisor", "resource")
+	// nodeInfo names the platform and its versions; each gets one neutral value.
+	nodeInfoFakes = map[string]string{"kubeletVersion": "v1.0.0", "kubeProxyVersion": "v1.0.0",
+		"containerRuntimeVersion": "runtime://1.0.0", "kernelVersion": "1.0.0", "osImage": "Linux"}
 	k8sNameKeys = set("name", "generateName", "namespace", "serviceAccountName", "serviceAccount", "claimName",
 		"secretName", "serviceName", "subdomain", "priorityClassName", "schedulerName", "ingressClassName",
 		"storageClassName", "volumeName", "containerName", "updateRevision", "currentRevision", "targetPort", "port")
@@ -55,6 +57,9 @@ var (
 	digitsRe       = regexp.MustCompile(`^[0-9]+$`)
 	hexRe          = regexp.MustCompile(`^[0-9a-f]{8,}$`)
 	wordRe         = regexp.MustCompile(`[A-Za-z0-9]+`)
+	versionRe      = regexp.MustCompile(`v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z][0-9A-Za-z.+-]*)?`)
+	platformRe     = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])(?:k3s|cattle|rancher|helm|containerd|ubuntu)(?:[^A-Za-z0-9]|$)`)
+	distroRe       = regexp.MustCompile(`(?i)\b(?:ubuntu|debian|alpine|centos|fedora|rocky|almalinux|opensuse|sles|rhel)\b(?:[ _/:-]*v?[0-9]+(?:\.[0-9]+)*)?(?:\s+lts\b)?`)
 )
 
 func isK8sObject(n *jnode) bool {
@@ -288,6 +293,16 @@ func (m *Mapper) walkK8s(n *jnode, path []string, c k8sContext, apply bool) {
 			m.walkK8s(v, path, c, apply)
 		}
 	case 's':
+		if f, ok := nodeInfoFakes[last(path, 0)]; ok && last(path, 1) == "nodeInfo" {
+			if apply {
+				m.noteReal("version", n.str, f)
+				n.str = f
+			}
+			return
+		}
+		if !apply {
+			m.replaceVersions(n.str)
+		}
 		r, free := m.k8sString(path, n.str, c)
 		if free {
 			if !apply {
@@ -296,9 +311,58 @@ func (m *Mapper) walkK8s(n *jnode, path []string, c k8sContext, apply bool) {
 			r = m.k8sText(n.str)
 		}
 		if apply {
-			n.str = r
+			n.str = m.replacePlatform(m.replaceVersions(r))
 		}
 	}
+}
+
+// platformWords name the Kubernetes distribution and its tools; the
+// self-check refuses output that still holds one of them.
+var platformWords = []string{"k3s", "cattle", "rancher", "helm", "containerd", "ubuntu"}
+
+// replacePlatform replaces platform words that are left in text no map
+// covers, such as a word inside a message.
+func (m *Mapper) replacePlatform(s string) string {
+	for platformRe.MatchString(s) {
+		ix := platformRe.FindStringIndex(s)
+		i, j := ix[0], ix[1]
+		for i < j && !isAlnum(s[i]) {
+			i++
+		}
+		for j > i && !isAlnum(s[j-1]) {
+			j--
+		}
+		s = s[:i] + "platform" + s[j:]
+	}
+	return s
+}
+
+// replaceVersions sends every version-shaped part of s, such as v1.28.5+k3s1,
+// through the version map, and replaces distribution names with their
+// release by linux. Addresses are not versions: a match that continues
+// with a dot and a digit is part of one.
+func (m *Mapper) replaceVersions(s string) string {
+	s = distroRe.ReplaceAllString(s, "linux")
+	var b strings.Builder
+	last := 0
+	for _, ix := range versionRe.FindAllStringIndex(s, -1) {
+		i, j := ix[0], ix[1]
+		if i > 0 && (isAlnum(s[i-1]) || s[i-1] == '.') || j < len(s) && (isAlnum(s[j]) || s[j] == '.') {
+			continue
+		}
+		v := s[i:j]
+		if m.fakeSet[strings.ToLower(v)] {
+			continue
+		}
+		b.WriteString(s[last:i])
+		b.WriteString(m.k8sVersion(v))
+		last = j
+	}
+	if last == 0 {
+		return s
+	}
+	b.WriteString(s[last:])
+	return b.String()
 }
 
 // k8sString replaces s by the role its field gives it. free reports text
@@ -326,6 +390,14 @@ func (m *Mapper) k8sString(path []string, s string, c k8sContext) (r string, fre
 		return m.k8sName(s), false
 	case hostKeys[normKey(key)]:
 		return m.MapHost(s), false
+	case key == "containerID":
+		if _, id, ok := strings.Cut(s, "://"); ok {
+			return "runtime://" + m.fake("container id", id, format("%064x")), false
+		}
+		return m.fake("container id", s, format("%064x")), false
+	case key == "providerID":
+		_, id, _ := strings.Cut(s, "://")
+		return "fake://" + m.MapHost(id), false
 	case key == "image" || key == "imageID" || key == "names" && has(path, "images"):
 		return m.k8sImage(s), false
 	case key == "mountPath":

@@ -5,8 +5,34 @@
     {
       "apiVersion": "v1",
       "kind": "Node",
-      "metadata": {"name": "node-a", "labels": {"kubernetes.io/hostname": "node-a", "kubernetes.io/arch": "amd64"}},
-      "status": {"addresses": [{"type": "InternalIP", "address": "10.20.30.40"}]}
+      "metadata": {
+        "name": "node-a",
+        "labels": {
+          "kubernetes.io/hostname": "node-a",
+          "kubernetes.io/arch": "amd64",
+          "node.kubernetes.io/instance-type": "k3s"
+        }
+      },
+      "status": {
+        "addresses": [
+          {
+            "type": "InternalIP",
+            "address": "10.20.30.40"
+          }
+        ],
+        "nodeInfo": {
+          "architecture": "amd64",
+          "operatingSystem": "linux",
+          "osImage": "Ubuntu 22.04.3 LTS",
+          "kernelVersion": "5.15.0-91-generic",
+          "containerRuntimeVersion": "containerd://1.7.11-k3s2",
+          "kubeletVersion": "v1.28.5+k3s1",
+          "kubeProxyVersion": "v1.28.5+k3s1"
+        }
+      },
+      "spec": {
+        "providerID": "k3s://node-a"
+      }
     },
     {
       "apiVersion": "apps/v1",
@@ -18,13 +44,29 @@
           "app.kubernetes.io/name": "nextcloud",
           "app.kubernetes.io/version": "28.0.1",
           "helm.sh/chart": "nextcloud-4.5.2",
-          "cloud.fakevendor.io/instance": "nextcloud-main"
+          "cloud.fakevendor.io/instance": "nextcloud-main",
+          "app.kubernetes.io/managed-by": "Helm",
+          "svccontroller.k3s.cattle.io/enablelb": "true"
         }
       },
       "spec": {
         "replicas": 2,
-        "selector": {"matchLabels": {"app.kubernetes.io/name": "nextcloud", "cloud.fakevendor.io/instance": "nextcloud-main"}},
-        "template": {"metadata": {"labels": {"app.kubernetes.io/name": "nextcloud", "cloud.fakevendor.io/instance": "nextcloud-main"}}}
+        "selector": {
+          "matchLabels": {
+            "app.kubernetes.io/name": "nextcloud",
+            "cloud.fakevendor.io/instance": "nextcloud-main",
+            "objectset.rio.cattle.io/hash": "rancher-k3s"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app.kubernetes.io/name": "nextcloud",
+              "cloud.fakevendor.io/instance": "nextcloud-main",
+              "objectset.rio.cattle.io/hash": "rancher-k3s"
+            }
+          }
+        }
       }
     },
     {
@@ -33,8 +75,18 @@
       "metadata": {
         "name": "nextcloud-58d9c7f6b4",
         "namespace": "cloudfarm",
-        "labels": {"app.kubernetes.io/name": "nextcloud", "pod-template-hash": "58d9c7f6b4"},
-        "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "nextcloud", "controller": true}]
+        "labels": {
+          "app.kubernetes.io/name": "nextcloud",
+          "pod-template-hash": "58d9c7f6b4"
+        },
+        "ownerReferences": [
+          {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "name": "nextcloud",
+            "controller": true
+          }
+        ]
       }
     },
     {
@@ -44,8 +96,20 @@
         "name": "nextcloud-58d9c7f6b4-k2x9z",
         "generateName": "nextcloud-58d9c7f6b4-",
         "namespace": "cloudfarm",
-        "labels": {"app.kubernetes.io/name": "nextcloud", "cloud.fakevendor.io/instance": "nextcloud-main", "pod-template-hash": "58d9c7f6b4"},
-        "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "nextcloud-58d9c7f6b4", "controller": true}]
+        "labels": {
+          "app.kubernetes.io/name": "nextcloud",
+          "cloud.fakevendor.io/instance": "nextcloud-main",
+          "pod-template-hash": "58d9c7f6b4",
+          "objectset.rio.cattle.io/hash": "rancher-k3s"
+        },
+        "ownerReferences": [
+          {
+            "apiVersion": "apps/v1",
+            "kind": "ReplicaSet",
+            "name": "nextcloud-58d9c7f6b4",
+            "controller": true
+          }
+        ]
       },
       "spec": {
         "nodeName": "node-a",
@@ -54,31 +118,84 @@
           {
             "name": "nextcloud-migrate",
             "image": "docker.io/library/nextcloud:28.0.1",
-            "command": ["/bin/sh", "-c", "set -e\nnextcloud-occ upgrade --db nextcloud-postgres\n"]
+            "command": [
+              "/bin/sh",
+              "-c",
+              "set -e\nnextcloud-occ upgrade --db nextcloud-postgres\n"
+            ]
           }
         ],
         "containers": [
           {
             "name": "nextcloud",
             "image": "docker.io/library/nextcloud:28.0.1",
-            "args": ["--datadir=/var/www/html/data", "--db-host=nextcloud-postgres", "--db-pass-from=$(POSTGRES_PASSWORD)"],
-            "env": [{"name": "POSTGRES_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "nextcloud-db", "key": "db-pass"}}}],
-            "ports": [{"name": "http", "containerPort": 80, "protocol": "TCP"}],
+            "args": [
+              "--datadir=/var/www/html/data",
+              "--db-host=nextcloud-postgres",
+              "--db-pass-from=$(POSTGRES_PASSWORD)",
+              "--min-client=v3.9.2-beta.1"
+            ],
+            "env": [
+              {
+                "name": "POSTGRES_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "nextcloud-db",
+                    "key": "db-pass"
+                  }
+                }
+              }
+            ],
+            "ports": [
+              {
+                "name": "http",
+                "containerPort": 80,
+                "protocol": "TCP"
+              }
+            ],
             "volumeMounts": [
-              {"name": "db-creds", "mountPath": "/run/nextcloud/creds"},
-              {"name": "nextcloud-config", "mountPath": "/var/www/html/config/config.php", "subPath": "config.php"}
+              {
+                "name": "db-creds",
+                "mountPath": "/run/nextcloud/creds"
+              },
+              {
+                "name": "nextcloud-config",
+                "mountPath": "/var/www/html/config/config.php",
+                "subPath": "config.php"
+              }
             ]
           }
         ],
         "volumes": [
-          {"name": "db-creds", "secret": {"secretName": "nextcloud-db"}},
-          {"name": "nextcloud-config", "configMap": {"name": "nextcloud-config", "items": [{"key": "config.php", "path": "config.php"}]}}
+          {
+            "name": "db-creds",
+            "secret": {
+              "secretName": "nextcloud-db"
+            }
+          },
+          {
+            "name": "nextcloud-config",
+            "configMap": {
+              "name": "nextcloud-config",
+              "items": [
+                {
+                  "key": "config.php",
+                  "path": "config.php"
+                }
+              ]
+            }
+          }
         ]
       },
       "status": {
         "podIP": "10.42.1.5",
         "containerStatuses": [
-          {"name": "nextcloud", "image": "docker.io/library/nextcloud:28.0.1", "imageID": "docker.io/library/nextcloud@sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+          {
+            "name": "nextcloud",
+            "image": "docker.io/library/nextcloud:28.0.1",
+            "imageID": "docker.io/library/nextcloud@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "containerID": "containerd://2222222222222222222222222222222222222222222222222222222222222222"
+          }
         ]
       }
     },
@@ -88,42 +205,125 @@
       "metadata": {
         "name": "nextcloud-postgres-0",
         "namespace": "cloudfarm",
-        "labels": {"app.kubernetes.io/name": "nextcloud-postgres", "statefulset.kubernetes.io/pod-name": "nextcloud-postgres-0", "controller-revision-hash": "nextcloud-postgres-7c6d5b9f8"},
-        "ownerReferences": [{"apiVersion": "apps/v1", "kind": "StatefulSet", "name": "nextcloud-postgres", "controller": true}]
+        "labels": {
+          "app.kubernetes.io/name": "nextcloud-postgres",
+          "statefulset.kubernetes.io/pod-name": "nextcloud-postgres-0",
+          "controller-revision-hash": "nextcloud-postgres-7c6d5b9f8"
+        },
+        "ownerReferences": [
+          {
+            "apiVersion": "apps/v1",
+            "kind": "StatefulSet",
+            "name": "nextcloud-postgres",
+            "controller": true
+          }
+        ]
       },
       "spec": {
         "nodeName": "node-a",
         "hostname": "nextcloud-postgres-0",
-        "containers": [{"name": "postgres", "image": "ghcr.io/cloudnative-pg/postgresql:16.1"}]
+        "containers": [
+          {
+            "name": "postgres",
+            "image": "ghcr.io/cloudnative-pg/postgresql:16.1"
+          }
+        ]
       }
     },
     {
       "apiVersion": "v1",
       "kind": "Pod",
-      "metadata": {"name": "coredns-5d78c9869d-h7kxl", "namespace": "kube-system", "labels": {"k8s-app": "kube-dns"}},
-      "spec": {"nodeName": "node-a", "containers": [{"name": "coredns", "image": "registry.k8s.io/coredns/coredns:v1.11.1"}]}
+      "metadata": {
+        "name": "coredns-5d78c9869d-h7kxl",
+        "namespace": "kube-system",
+        "labels": {
+          "k8s-app": "kube-dns"
+        }
+      },
+      "spec": {
+        "nodeName": "node-a",
+        "containers": [
+          {
+            "name": "coredns",
+            "image": "registry.k8s.io/coredns/coredns:v1.11.1"
+          }
+        ]
+      }
     },
     {
       "apiVersion": "v1",
       "kind": "Service",
-      "metadata": {"name": "nextcloud", "namespace": "cloudfarm"},
+      "metadata": {
+        "name": "nextcloud",
+        "namespace": "cloudfarm"
+      },
       "spec": {
-        "selector": {"app.kubernetes.io/name": "nextcloud", "cloud.fakevendor.io/instance": "nextcloud-main"},
-        "ports": [{"name": "http", "port": 8080, "targetPort": "http", "protocol": "TCP"}]
+        "selector": {
+          "app.kubernetes.io/name": "nextcloud",
+          "cloud.fakevendor.io/instance": "nextcloud-main"
+        },
+        "ports": [
+          {
+            "name": "http",
+            "port": 8080,
+            "targetPort": "http",
+            "protocol": "TCP"
+          }
+        ]
       }
     },
     {
       "apiVersion": "discovery.k8s.io/v1",
       "kind": "EndpointSlice",
-      "metadata": {"name": "nextcloud-v8qwl", "namespace": "cloudfarm", "labels": {"kubernetes.io/service-name": "nextcloud"}},
-      "endpoints": [{"addresses": ["10.42.1.5"], "nodeName": "node-a", "targetRef": {"kind": "Pod", "name": "nextcloud-58d9c7f6b4-k2x9z", "namespace": "cloudfarm"}}]
+      "metadata": {
+        "name": "nextcloud-v8qwl",
+        "namespace": "cloudfarm",
+        "labels": {
+          "kubernetes.io/service-name": "nextcloud"
+        }
+      },
+      "endpoints": [
+        {
+          "addresses": [
+            "10.42.1.5"
+          ],
+          "nodeName": "node-a",
+          "targetRef": {
+            "kind": "Pod",
+            "name": "nextcloud-58d9c7f6b4-k2x9z",
+            "namespace": "cloudfarm"
+          }
+        }
+      ]
     },
     {
       "apiVersion": "networking.k8s.io/v1",
       "kind": "Ingress",
-      "metadata": {"name": "nextcloud", "namespace": "cloudfarm"},
+      "metadata": {
+        "name": "nextcloud",
+        "namespace": "cloudfarm"
+      },
       "spec": {
-        "rules": [{"http": {"paths": [{"path": "/nextcloud", "pathType": "Prefix", "backend": {"service": {"name": "nextcloud", "port": {"name": "http"}}}}]}}]
+        "rules": [
+          {
+            "http": {
+              "paths": [
+                {
+                  "path": "/nextcloud",
+                  "pathType": "Prefix",
+                  "backend": {
+                    "service": {
+                      "name": "nextcloud",
+                      "port": {
+                        "name": "http"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
       }
     }
   ]
