@@ -8,12 +8,16 @@
 package api
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -288,24 +292,33 @@ type ambiguousJSON struct {
 }
 
 func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
-	input, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBodyBytes))
+	in, err := readImportRequest(r.Header.Get("Content-Type"), http.MaxBytesReader(w, r.Body, MaxBodyBytes))
 	if err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body larger than %d bytes", MaxBodyBytes))
 			return
 		}
-		writeError(w, http.StatusBadRequest, "read request body: "+err.Error())
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	imp, ok := s.pickImporter(w, r.URL.Query().Get("format"), input)
+	format, source := r.URL.Query().Get("format"), r.URL.Query().Get("source")
+	if in.format != "" {
+		format = in.format
+	}
+	if in.source != "" {
+		source = in.source
+	}
+	if source == "" {
+		source = in.fileName
+	}
+	imp, ok := s.pickImporter(w, format, in.input)
 	if !ok {
 		return
 	}
-	source := r.URL.Query().Get("source")
 	if source == "" {
 		source = "importer:" + imp.Name()
 	}
-	frag, err := imp.Import(input, source)
+	frag, err := imp.Import(in.input, source)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -326,6 +339,114 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, importJSON{staged.ID, imp.Name(), staged.Source, staged.Preview})
 }
 
+// importRequest is what a POST to /imports carries besides its query.
+type importRequest struct {
+	input []byte
+	// format and source are the form fields of that name, empty when the
+	// body is no form or the form leaves them out.
+	format, source string
+	// fileName is the name of the uploaded file, empty unless the input
+	// came as a multipart file part.
+	fileName string
+}
+
+// readImportRequest reads body by its media type: a multipart or URL-encoded
+// form carries the input in exactly one of the fields file and text, any
+// other media type is the input itself. A form whose input is empty or
+// blank is an error.
+func readImportRequest(contentType string, body io.Reader) (importRequest, error) {
+	mediaType, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		mediaType = ""
+	}
+	var in importRequest
+	switch mediaType {
+	case "multipart/form-data":
+		in, err = readMultipart(body, params["boundary"])
+	case "application/x-www-form-urlencoded":
+		in, err = readURLEncoded(body)
+	default:
+		in.input, err = io.ReadAll(body)
+		if err != nil {
+			err = fmt.Errorf("read request body: %w", err)
+		}
+		return in, err
+	}
+	if err != nil {
+		return in, err
+	}
+	if len(bytes.TrimSpace(in.input)) == 0 {
+		return in, errors.New("the input in the form is empty")
+	}
+	return in, nil
+}
+
+var errFileAndText = errors.New("the form must carry the input in exactly one of the fields file and text")
+
+func readURLEncoded(body io.Reader) (importRequest, error) {
+	b, err := io.ReadAll(body)
+	if err != nil {
+		return importRequest{}, fmt.Errorf("read request body: %w", err)
+	}
+	form, err := url.ParseQuery(string(b))
+	if err != nil {
+		return importRequest{}, fmt.Errorf("parse form: %w", err)
+	}
+	if form.Has("file") || !form.Has("text") {
+		return importRequest{}, errFileAndText
+	}
+	return importRequest{input: []byte(form.Get("text")), format: form.Get("format"), source: form.Get("source")}, nil
+}
+
+// readMultipart streams the parts of body one after the other, so that no
+// part is spooled to disk; the caller bounds the whole body.
+func readMultipart(body io.Reader, boundary string) (importRequest, error) {
+	if boundary == "" {
+		return importRequest{}, errors.New("multipart form without boundary")
+	}
+	var in importRequest
+	var seenInput bool
+	mr := multipart.NewReader(body, boundary)
+	for {
+		p, err := mr.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return importRequest{}, fmt.Errorf("read multipart form: %w", err)
+		}
+		name := p.FormName()
+		switch name {
+		case "file", "text", "format", "source":
+		default:
+			continue
+		}
+		v, err := io.ReadAll(p)
+		if err != nil {
+			return importRequest{}, fmt.Errorf("read form field %s: %w", name, err)
+		}
+		switch name {
+		case "file", "text":
+			if seenInput {
+				return importRequest{}, errFileAndText
+			}
+			seenInput = true
+			in.input = v
+			if name == "file" {
+				in.fileName = p.FileName()
+			}
+		case "format":
+			in.format = string(v)
+		case "source":
+			in.source = string(v)
+		}
+	}
+	if !seenInput {
+		return importRequest{}, errFileAndText
+	}
+	return in, nil
+}
+
 // pickImporter returns the importer format names, or the one that detects
 // input best when format is empty. It writes the error response itself
 // and returns false when there is none.
@@ -339,7 +460,7 @@ func (s *Server) pickImporter(w http.ResponseWriter, format string, input []byte
 	}
 	m, err := s.importers.Detect(input)
 	if amb, ok := errors.AsType[*importer.AmbiguousError](err); ok {
-		writeJSON(w, http.StatusConflict, ambiguousJSON{Error: err.Error() + "; name one with the query parameter format", Candidates: amb.Candidates})
+		writeJSON(w, http.StatusConflict, ambiguousJSON{Error: err.Error() + "; name one with the parameter format", Candidates: amb.Candidates})
 		return nil, false
 	}
 	if err != nil {
