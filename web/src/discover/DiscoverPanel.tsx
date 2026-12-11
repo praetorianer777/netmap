@@ -169,7 +169,8 @@ export function DiscoverPanel({
 					<p role="status">
 						{run.state === "running" && "Running: "}
 						{run.state === "done" && "Done: "}
-						{run.state === "failed" && "Failed: "}
+						{run.state === "failed" &&
+							(run.reason === "nothing-found" ? "Found nothing: " : "Failed: ")}
 						{run.state === "cancelled" && "Cancelled: "}
 						{run.devicesVisited} of {run.devicesTotal} devices visited
 					</p>
