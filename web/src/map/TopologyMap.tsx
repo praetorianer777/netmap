@@ -52,6 +52,7 @@ const keepPositions: OnNodeDrag<ElementNodeType> = (_event, _node, dragged) => {
  * muted. Each site in collapsedSites shows as one node, placed where its
  * members stand and never stored; double-clicking it asks onExpandSite to
  * expand it. Nodes in placements count as placed there when sites collapse.
+ * Escape ends the selection, as a click on the empty map does.
  * Selecting a node or link highlights what it rides over and tells
  * onSelectNode which node, if any, is selected. A
  * large graph zoomed out is drawn on a canvas, where nodes keep their place
@@ -128,6 +129,19 @@ export function TopologyMap({
       });
     return () => ctl.abort();
   }, [setNodes, setEdges]);
+
+  const { clear } = shown;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      clear();
+      setNodes((ns) => (ns.some((n) => n.selected) ? ns.map((n) => ({ ...n, selected: false })) : ns));
+      setEdges((es) => (es.some((e) => e.selected) ? es.map((e) => ({ ...e, selected: false })) : es));
+      onSelectNode?.(undefined);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [clear, setNodes, setEdges, onSelectNode]);
 
   if (status === 'loading') {
     return <p className="p-4 text-slate-500">Loading the map…</p>;
