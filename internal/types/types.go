@@ -37,6 +37,14 @@ var (
 	ErrDuplicateType = errors.New("type defined twice")
 	// ErrDuplicateAttribute reports an attribute declared twice in one type.
 	ErrDuplicateAttribute = errors.New("attribute declared twice")
+	// ErrOptionalIdentityAttribute reports an attribute of a type's first
+	// identity key that the definition declares optional with
+	// "required: false"; elements without it would have no stable identity.
+	ErrOptionalIdentityAttribute = errors.New("attribute of the first identity key is declared optional")
+	// ErrRedundantIdentityKey reports an identity key that contains every
+	// attribute of another key of the same type, so it identifies nothing
+	// the other does not.
+	ErrRedundantIdentityKey = errors.New("identity key contains every attribute of another key")
 	// ErrUnknownValueType reports an attribute whose value type is not one
 	// of the value types this package defines.
 	ErrUnknownValueType = errors.New("unknown value type")
@@ -58,6 +66,8 @@ type Attribute struct {
 	// definition names none.
 	Type ValueType
 	// Required marks an attribute that every element of the type must carry.
+	// It is true for every attribute of the identity key of a type that has
+	// only one, whether or not the definition marks it required.
 	Required bool
 }
 
@@ -169,7 +179,9 @@ type attrDoc struct {
 	Name        string `yaml:"name"`
 	Description string `yaml:"description"`
 	Type        string `yaml:"type"`
-	Required    bool   `yaml:"required"`
+	// Required is nil when the definition does not say, which is not the
+	// same as declaring the attribute optional with "required: false".
+	Required *bool `yaml:"required"`
 }
 
 // Load reads every file ending in .yaml or .yml in fsys and in all of its
@@ -186,7 +198,8 @@ type attrDoc struct {
 // cannot be read or parsed; each names the file by its slash-separated
 // path within fsys, such as "optical/fibre.yaml", and the type, and wraps ErrMissingName, ErrUnknownKind, graph.ErrInvalidLayer,
 // ErrUnknownValueType, ErrMissingIdentity, ErrIdentityForm,
-// ErrEmptyIdentityKey, ErrUnknownIdentityKey, ErrDuplicateType or
+// ErrEmptyIdentityKey, ErrUnknownIdentityKey, ErrOptionalIdentityAttribute,
+// ErrRedundantIdentityKey, ErrDuplicateType or
 // ErrDuplicateAttribute.
 func Load(fsys fs.FS) (*Registry, error) {
 	var files, stray []string
@@ -292,6 +305,7 @@ func (d typeDoc) parse() (Type, error) {
 	}
 	t := Type{Name: d.Name, Kind: kind, Layer: layer}
 	declared := map[string]bool{}
+	optional := map[string]bool{}
 	for i, a := range d.Attributes {
 		if a.Name == "" {
 			return Type{}, fmt.Errorf("attribute #%d: %w", i+1, ErrMissingName)
@@ -300,11 +314,13 @@ func (d typeDoc) parse() (Type, error) {
 			return Type{}, fmt.Errorf("%w: %q", ErrDuplicateAttribute, a.Name)
 		}
 		declared[a.Name] = true
+		required := a.Required != nil && *a.Required
+		optional[a.Name] = a.Required != nil && !*a.Required
 		vt, err := ParseValueType(a.Type)
 		if err != nil {
 			return Type{}, fmt.Errorf("attribute %q: %w", a.Name, err)
 		}
-		t.Attributes = append(t.Attributes, Attribute{Name: a.Name, Description: a.Description, Type: vt, Required: a.Required})
+		t.Attributes = append(t.Attributes, Attribute{Name: a.Name, Description: a.Description, Type: vt, Required: required})
 	}
 	if len(d.Identity) == 0 {
 		return Type{}, ErrMissingIdentity
@@ -317,8 +333,32 @@ func (d typeDoc) parse() (Type, error) {
 			if !declared[k] {
 				return Type{}, fmt.Errorf("identity key #%d: %w: %q", i+1, ErrUnknownIdentityKey, k)
 			}
+			if i == 0 && optional[k] {
+				return Type{}, fmt.Errorf("identity key #1 %v: %w: %q", key, ErrOptionalIdentityAttribute, k)
+			}
+		}
+		for j, prev := range t.Identity {
+			if containsAll(key, prev) || containsAll(prev, key) {
+				return Type{}, fmt.Errorf("identity key #%d %v and key #%d %v: %w", j+1, prev, i+1, key, ErrRedundantIdentityKey)
+			}
 		}
 		t.Identity = append(t.Identity, slices.Clone(key))
 	}
+	// With several keys an element may be identified by any one of them
+	// (NETMAP-R56), so only the attributes of a sole key are required.
+	for i, a := range t.Attributes {
+		if len(t.Identity) == 1 && slices.Contains(t.Identity[0], a.Name) {
+			t.Attributes[i].Required = true
+		}
+	}
 	return t, nil
+}
+
+func containsAll(key, other []string) bool {
+	for _, a := range other {
+		if !slices.Contains(key, a) {
+			return false
+		}
+	}
+	return true
 }
