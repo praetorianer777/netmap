@@ -329,9 +329,13 @@ func (d *device) hostname() string {
 	return cmp.Or(d.sysName, d.remName, d.chassisID)
 }
 
+// managementAddress drops the zone of a link-local address the device was
+// polled through, such as eth0 in fe80::1%eth0: it names an interface of the
+// machine running the discovery, not of the device, and stays in the run's
+// seeds (NETMAP-R126).
 func (d *device) managementAddress() string {
 	if a, err := netip.ParseAddr(d.polled); err == nil {
-		return a.String()
+		return a.WithZone("").String()
 	}
 	return d.advert
 }
