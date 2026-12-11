@@ -15,7 +15,7 @@ func TestKubectlWorkloadsFoldPods(t *testing.T) {
 
 	t.Run("fake cluster", func(t *testing.T) {
 		frag := importInput(t, readFile(t, fixture))
-		got := byKey(frag, "k8s-workload", "namespace", "kind", "name")
+		got := withoutPolicies(byKey(frag, "k8s-workload", "namespace", "kind", "name"))
 		w := func(ns, kind, name, replicas, ips string) map[string]string {
 			m := map[string]string{"cluster": clusterName, "namespace": ns, "kind": kind, "name": name, "replicas": replicas}
 			if ips != "" {
@@ -65,7 +65,7 @@ func TestKubectlWorkloadsFoldPods(t *testing.T) {
 			{"apiVersion":"v1","kind":"Pod","metadata":{"name":"done","namespace":"a"},"status":{"phase":"Succeeded","podIP":"10.1.0.4"}},
 			{"apiVersion":"v1","kind":"Pod","metadata":{"name":"waiting","namespace":"a",
 				"ownerReferences":[{"kind":"Deployment","name":"ignored","controller":false}]},"status":{"phase":"Pending"}}]}`))
-		got := byKey(frag, "k8s-workload", "namespace", "kind", "name")
+		got := withoutPolicies(byKey(frag, "k8s-workload", "namespace", "kind", "name"))
 		want := map[string]map[string]string{
 			"a/Deployment/idle": {"cluster": clusterName, "namespace": "a", "kind": "Deployment", "name": "idle", "replicas": "0"},
 			"a/Deployment/api":  {"cluster": clusterName, "namespace": "a", "kind": "Deployment", "name": "api", "replicas": "1", "pod-ips": "2001:db8::1"},
@@ -79,4 +79,15 @@ func TestKubectlWorkloadsFoldPods(t *testing.T) {
 			t.Errorf("fragment has %d nodes; want the %d workloads only", len(frag.Nodes), len(want))
 		}
 	})
+}
+
+// withoutPolicies drops the attributes NETMAP-R121 adds, which
+// TestKubectlNetworkPoliciesOnWorkloads checks.
+func withoutPolicies(workloads map[string]map[string]string) map[string]map[string]string {
+	for _, a := range workloads {
+		delete(a, "network-policies")
+		delete(a, "ingress-restricted")
+		delete(a, "egress-restricted")
+	}
+	return workloads
 }

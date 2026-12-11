@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/praetorianer777/netmap/internal/discovery"
 	"github.com/praetorianer777/netmap/internal/discovery/snmplldp/snmptest"
 	"github.com/praetorianer777/netmap/internal/graph"
 	"github.com/praetorianer777/netmap/internal/importer"
@@ -170,13 +171,13 @@ func TestDiscoveryStagesNothingWhenInterrupted(t *testing.T) {
 
 		var cancelled discoveryJSON
 		c.do(http.MethodDelete, "/discoveries/"+run.ID, "", http.StatusOK, &cancelled)
-		if cancelled.State != discoveryCancelled {
-			t.Errorf("DELETE answered state %q, want cancelled", cancelled.State)
+		if cancelled.State != discoveryCancelled || cancelled.Reason != discovery.Cancelled || cancelled.Error == "" {
+			t.Errorf("DELETE answered %+v, want cancelled with its reason", cancelled)
 		}
 		c.do(http.MethodDelete, "/discoveries/"+run.ID, "", http.StatusConflict, nil)
 		s.discoveries.wg.Wait()
 		got := getDiscovery(c, run.ID, snmptest.Community)
-		if got.State != discoveryCancelled || got.Import != "" || got.FinishedAt == nil {
+		if got.State != discoveryCancelled || got.Reason != discovery.Cancelled || got.Import != "" || got.FinishedAt == nil {
 			t.Errorf("run after cancel = %+v, want cancelled, finished, without import", got)
 		}
 		c.do(http.MethodPost, "/discoveries", discoveryBody(port, snmptest.Community, discA), http.StatusAccepted, nil)
@@ -190,8 +191,8 @@ func TestDiscoveryStagesNothingWhenInterrupted(t *testing.T) {
 		var run discoveryJSON
 		c.do(http.MethodPost, "/discoveries", discoveryBody(port, "wrong-community", discA), http.StatusAccepted, &run)
 		got, _ := waitForDiscovery(c, run.ID, "wrong-community")
-		if got.State != discoveryFailed || got.Import != "" || got.Error == "" || len(got.Errors) != 1 {
-			t.Errorf("run = %+v, want failed with one device error and no import", got)
+		if got.State != discoveryFailed || got.Reason != discovery.NothingFound || got.Import != "" || got.Error == "" || len(got.Errors) != 1 {
+			t.Errorf("run = %+v, want failed as nothing-found with one device error and no import", got)
 		}
 	})
 
@@ -209,7 +210,7 @@ func TestDiscoveryStagesNothingWhenInterrupted(t *testing.T) {
 		if _, err := s.pending.Get(staged.ID); !errors.Is(err, merge.ErrUnknownImport) {
 			t.Errorf("pending import after a cancelled run: %v, want it discarded", err)
 		}
-		if run.state != discoveryCancelled || run.importID != "" {
+		if run.state != discoveryCancelled || run.reason != discovery.Cancelled || run.importID != "" {
 			t.Errorf("run = %+v, want cancelled without import", run)
 		}
 	})
