@@ -117,6 +117,11 @@ func (l *Live) HasNodeType(name string) bool { return l.Registry().HasNodeType(n
 // HasLinkType reports whether name is a link type in the registry in use.
 func (l *Live) HasLinkType(name string) bool { return l.Registry().HasLinkType(name) }
 
+// TypeLayer is Registry.TypeLayer of the registry in use.
+func (l *Live) TypeLayer(typeName string) (graph.Layer, bool) {
+	return l.Registry().TypeLayer(typeName)
+}
+
 // AttrCheck is Registry.AttrCheck of the registry in use.
 func (l *Live) AttrCheck(typeName, attr string) (func(value string) error, bool) {
 	return l.Registry().AttrCheck(typeName, attr)
