@@ -123,7 +123,7 @@ func (l lab1Graph) ifaceName(id graph.ID) string {
 }
 
 func TestRealCapturesImport(t *testing.T) {
-	req.Verifies(t, "NETMAP-R116")
+	req.Verifies(t, "NETMAP-R132")
 	reg, err := types.Builtin()
 	if err != nil {
 		t.Fatalf("Builtin: %v", err)
