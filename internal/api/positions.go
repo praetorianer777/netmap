@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"sync"
@@ -25,27 +26,45 @@ type Position struct {
 type positions struct {
 	mu sync.RWMutex
 	m  map[graph.ID]Position
+	// save makes a full set of positions durable; nil when positions are
+	// held in memory only.
+	save func(map[graph.ID]Position) error
 }
 
 func (p *positions) all() map[graph.ID]Position {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	out := make(map[graph.ID]Position, len(p.m))
-	for id, pos := range p.m {
-		out[id] = pos
-	}
+	maps.Copy(out, p.m)
 	return out
 }
 
-func (p *positions) put(in map[graph.ID]Position) {
+// put stores in on top of the held positions. When save fails, the held
+// positions stay as they were, so they match what was last saved.
+func (p *positions) put(in map[graph.ID]Position) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.m == nil {
-		p.m = make(map[graph.ID]Position, len(in))
+	next := maps.Clone(p.m)
+	if next == nil {
+		next = make(map[graph.ID]Position, len(in))
 	}
-	for id, pos := range in {
-		p.m[id] = pos
+	maps.Copy(next, in)
+	if p.save != nil {
+		if err := p.save(maps.Clone(next)); err != nil {
+			return err
+		}
 	}
+	p.m = next
+	return nil
+}
+
+// KeepPositions makes s start with the node positions initial and call
+// save with the full set of positions after each change to them. A PUT of
+// positions whose save fails answers 500 and changes nothing. It must be
+// called before s serves its first request.
+func (s *Server) KeepPositions(initial map[graph.ID]Position, save func(map[graph.ID]Position) error) {
+	s.positions.m = maps.Clone(initial)
+	s.positions.save = save
 }
 
 type positionsJSON struct {
@@ -73,7 +92,10 @@ func (s *Server) putPositions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.positions.put(in)
+	if err := s.positions.put(in); err != nil {
+		writeError(w, http.StatusInternalServerError, "positions not saved: "+err.Error())
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

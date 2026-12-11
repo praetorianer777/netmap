@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/praetorianer777/netmap/internal/api"
+	"github.com/praetorianer777/netmap/internal/graph"
 	"github.com/praetorianer777/netmap/internal/importer"
 	_ "github.com/praetorianer777/netmap/internal/importer/bpftool"
 	_ "github.com/praetorianer777/netmap/internal/importer/iproute2"
@@ -93,11 +94,24 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 }
 
 // newServer serves the web interface, the API under /api/ and /healthz.
-// The API serves the graph of st and saves it after each confirmed import.
+// The API serves the graph and node positions of st, saves the graph after
+// each confirmed import and the positions after each change to them.
 func newServer(live *types.Live, st *store.Store) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", web.Handler())
 	apiHandler := api.NewForGraph(st.Graph(), live, importer.Default(), st.Sync)
+	stored := st.Positions()
+	initial := make(map[graph.ID]api.Position, len(stored))
+	for id, p := range stored {
+		initial[id] = api.Position(p)
+	}
+	apiHandler.KeepPositions(initial, func(m map[graph.ID]api.Position) error {
+		out := make(map[graph.ID]store.Position, len(m))
+		for id, p := range m {
+			out[id] = store.Position(p)
+		}
+		return st.SavePositions(out)
+	})
 	// ServeMux refuses a method-less "/api/" next to "GET /", so the API is
 	// mounted once per method it may answer.
 	for _, m := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
