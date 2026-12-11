@@ -281,3 +281,6 @@ func (b *builder) addProgram(p program) {
 	})
 	b.frag.RidesOver = append(b.frag.RidesOver, importer.RidesOver{Upper: id, Lower: lower})
 }
+
+// Kind returns "net": the importer reads `bpftool net show -j` only.
+func (Importer) Kind([]byte) string { return "net" }
