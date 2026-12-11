@@ -1,0 +1,1 @@
+[{"xdp":[{"devname":"eth0","ifindex":2,"multi_attachments":[{"mode":"driver","id":17}]}],"tc":[{"devname":"enp3s0","ifindex":3,"kind":"clsact/ingress","name":"tc_fake","prog_id":18}],"flow_dissector":[],"netfilter":[]}]
