@@ -17,7 +17,19 @@
 // know and pods that have finished are left out. ReplicaSets become no
 // elements either.
 // A workload carries its replica count and the addresses of its pods,
-// sorted, so that neither changes when pods are only replaced.
+// sorted, so that neither changes when pods are only replaced, and rides
+// over every k8s-node one of its pods runs on. A k8s-node carries its
+// internal and external addresses and its pod CIDRs.
+//
+// A k8s-service carries its type, cluster IPs, external addresses and
+// ports, and rides over each workload that one of its EndpointSlices
+// names a pod of, by the endpoint's target or else its address. A
+// k8s-ingress carries its hosts and paths, each path prefixed by its
+// rule's host, and rides over each Service of its namespace it routes to.
+//
+// NetworkPolicies become no elements: each workload carries the names of
+// the policies that select its pods, by its pod template's labels, and
+// whether they restrict its incoming and its outgoing traffic.
 //
 // Other kinds in the list, such as Jobs, CronJobs, Secrets and ConfigMaps,
 // are ignored.
@@ -140,12 +152,27 @@ func (m objectMeta) controller() *ownerRef {
 
 type node struct {
 	Metadata objectMeta `json:"metadata"`
+	Spec     struct {
+		PodCIDR  string   `json:"podCIDR"`
+		PodCIDRs []string `json:"podCIDRs"`
+	} `json:"spec"`
+	Status struct {
+		Addresses []struct {
+			Type    string `json:"type"`
+			Address string `json:"address"`
+		} `json:"addresses"`
+	} `json:"status"`
 }
 
 type workload struct {
 	Metadata objectMeta `json:"metadata"`
 	Spec     struct {
 		Replicas *int64 `json:"replicas"`
+		Template struct {
+			Metadata struct {
+				Labels map[string]string `json:"labels"`
+			} `json:"metadata"`
+		} `json:"template"`
 	} `json:"spec"`
 	Status struct {
 		DesiredNumberScheduled *int64 `json:"desiredNumberScheduled"`
@@ -154,7 +181,10 @@ type workload struct {
 
 type pod struct {
 	Metadata objectMeta `json:"metadata"`
-	Status   struct {
+	Spec     struct {
+		NodeName string `json:"nodeName"`
+	} `json:"spec"`
+	Status struct {
 		Phase  string `json:"phase"`
 		PodIP  string `json:"podIP"`
 		PodIPs []struct {
@@ -195,10 +225,131 @@ func (w *workload) replicas(kind string) (int64, bool) {
 
 type service struct {
 	Metadata objectMeta `json:"metadata"`
+	Spec     struct {
+		Type         string        `json:"type"`
+		ClusterIP    string        `json:"clusterIP"`
+		ClusterIPs   []string      `json:"clusterIPs"`
+		ExternalIPs  []string      `json:"externalIPs"`
+		ExternalName string        `json:"externalName"`
+		Ports        []servicePort `json:"ports"`
+	} `json:"spec"`
+	Status struct {
+		LoadBalancer struct {
+			Ingress []struct {
+				IP       string `json:"ip"`
+				Hostname string `json:"hostname"`
+			} `json:"ingress"`
+		} `json:"loadBalancer"`
+	} `json:"status"`
+}
+
+type servicePort struct {
+	Port     int64  `json:"port"`
+	NodePort int64  `json:"nodePort"`
+	Protocol string `json:"protocol"`
+}
+
+// String spells the port as kubectl get services does, such as 80/TCP or
+// 443:30443/TCP with a node port.
+func (p servicePort) String() string {
+	proto := cmp.Or(p.Protocol, "TCP")
+	if p.NodePort != 0 {
+		return fmt.Sprintf("%d:%d/%s", p.Port, p.NodePort, proto)
+	}
+	return fmt.Sprintf("%d/%s", p.Port, proto)
+}
+
+type endpointSlice struct {
+	Metadata  objectMeta `json:"metadata"`
+	Endpoints []struct {
+		Addresses []string `json:"addresses"`
+		TargetRef *struct {
+			Kind      string `json:"kind"`
+			Name      string `json:"name"`
+			Namespace string `json:"namespace"`
+		} `json:"targetRef"`
+	} `json:"endpoints"`
 }
 
 type ingress struct {
 	Metadata objectMeta `json:"metadata"`
+	Spec     struct {
+		DefaultBackend *ingressBackend `json:"defaultBackend"`
+		Rules          []struct {
+			Host string `json:"host"`
+			HTTP *struct {
+				Paths []struct {
+					Path    string         `json:"path"`
+					Backend ingressBackend `json:"backend"`
+				} `json:"paths"`
+			} `json:"http"`
+		} `json:"rules"`
+	} `json:"spec"`
+}
+
+type ingressBackend struct {
+	Service *struct {
+		Name string `json:"name"`
+	} `json:"service"`
+}
+
+type networkPolicy struct {
+	Metadata objectMeta `json:"metadata"`
+	Spec     struct {
+		PodSelector labelSelector     `json:"podSelector"`
+		PolicyTypes []string          `json:"policyTypes"`
+		Egress      []json.RawMessage `json:"egress"`
+	} `json:"spec"`
+}
+
+// restricts reports whether the policy restricts incoming and outgoing
+// traffic. Without policyTypes, which the API server fills in, a policy
+// restricts incoming traffic, and outgoing traffic when it has egress
+// rules.
+func (np networkPolicy) restricts() (in, out bool) {
+	if len(np.Spec.PolicyTypes) == 0 {
+		return true, len(np.Spec.Egress) > 0
+	}
+	return slices.Contains(np.Spec.PolicyTypes, "Ingress"), slices.Contains(np.Spec.PolicyTypes, "Egress")
+}
+
+type labelSelector struct {
+	MatchLabels      map[string]string `json:"matchLabels"`
+	MatchExpressions []struct {
+		Key      string   `json:"key"`
+		Operator string   `json:"operator"`
+		Values   []string `json:"values"`
+	} `json:"matchExpressions"`
+}
+
+// matches reports whether labels satisfy the selector, as Kubernetes reads
+// it: every matchLabels entry and every expression must hold, and an empty
+// selector selects everything. An expression with an unknown operator
+// matches nothing.
+func (sel labelSelector) matches(labels map[string]string) bool {
+	for k, v := range sel.MatchLabels {
+		if got, ok := labels[k]; !ok || got != v {
+			return false
+		}
+	}
+	for _, e := range sel.MatchExpressions {
+		v, ok := labels[e.Key]
+		var holds bool
+		switch e.Operator {
+		case "In":
+			holds = ok && slices.Contains(e.Values, v)
+		case "NotIn":
+			holds = !ok || !slices.Contains(e.Values, v)
+		case "Exists":
+			holds = ok
+		case "DoesNotExist":
+			holds = !ok
+		}
+		if !holds {
+			return false
+		}
+	}
+	return true
 }
 
 type workloadKey struct {
@@ -219,7 +370,9 @@ type cluster struct {
 	replicaSets map[[2]string]workload
 	pods        []pod
 	services    []service
+	slices      []endpointSlice
 	ingresses   []ingress
+	policies    []networkPolicy
 }
 
 func parse(input []byte) (*cluster, error) {
@@ -272,8 +425,12 @@ func parse(input []byte) (*cluster, error) {
 			c.pods, err = decodeInto(raw, c.pods)
 		case kindService:
 			c.services, err = decodeInto(raw, c.services)
+		case kindEndpointSlice:
+			c.slices, err = decodeInto(raw, c.slices)
 		case kindIngress:
 			c.ingresses, err = decodeInto(raw, c.ingresses)
+		case kindNetworkPolicy:
+			c.policies, err = decodeInto(raw, c.policies)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%w: %s %q: %w", ErrInvalid, head.Kind, head.Metadata.Name, err)
@@ -367,22 +524,42 @@ func (b *builder) build(c *cluster) {
 	for _, n := range slices.SortedFunc(slices.Values(c.nodes), func(x, y node) int {
 		return cmp.Compare(x.Metadata.Name, y.Metadata.Name)
 	}) {
-		b.add(importer.NodeEntry{
-			Node:  graph.Node{ID: graph.ID("k8s-node:" + n.Metadata.Name), Type: "k8s-node", Layer: graph.L3},
-			Attrs: []graph.AttrValue{b.value("cluster", b.cluster), b.value("name", n.Metadata.Name)},
-		})
+		attrs := []graph.AttrValue{b.value("cluster", b.cluster), b.value("name", n.Metadata.Name)}
+		var addrs []string
+		for _, a := range n.Status.Addresses {
+			if a.Type == "InternalIP" || a.Type == "ExternalIP" {
+				addrs = append(addrs, a.Address)
+			}
+		}
+		if v := sortedList(addrs); v != "" {
+			attrs = append(attrs, b.value("addresses", v))
+		}
+		cidrs := n.Spec.PodCIDRs
+		if len(cidrs) == 0 && n.Spec.PodCIDR != "" {
+			cidrs = []string{n.Spec.PodCIDR}
+		}
+		if v := sortedList(cidrs); v != "" {
+			attrs = append(attrs, b.value("pod-cidrs", v))
+		}
+		b.add(importer.NodeEntry{Node: b.k8sNode(n.Metadata.Name), Attrs: attrs})
 	}
 
 	pods := map[workloadKey][]pod{}
 	for k := range c.workloads {
 		pods[k] = nil
 	}
+	podWorkload := map[[2]string]workloadKey{}
+	ipWorkload := map[[2]string]workloadKey{}
 	for _, p := range c.pods {
 		if p.Status.Phase == "Succeeded" || p.Status.Phase == "Failed" {
 			continue
 		}
 		if k, ok := c.workloadOf(p); ok {
 			pods[k] = append(pods[k], p)
+			podWorkload[[2]string{p.Metadata.Namespace, p.Metadata.Name}] = k
+			for _, ip := range p.ips() {
+				ipWorkload[[2]string{p.Metadata.Namespace, ip}] = k
+			}
 		}
 	}
 	for _, k := range slices.SortedFunc(maps.Keys(pods), compareKeys) {
@@ -400,55 +577,219 @@ func (b *builder) build(c *cluster) {
 		if ips := podIPs(pods[k]); ips != "" {
 			attrs = append(attrs, b.value("pod-ips", ips))
 		}
+		attrs = append(attrs, b.policies(c.policies, k, c.labelsOf(k, pods[k]))...)
 		b.add(importer.NodeEntry{
 			Node:  graph.Node{ID: k.id(), Type: "k8s-workload", Layer: graph.Overlay},
 			Attrs: attrs,
 		})
+		on := map[string]bool{}
+		for _, p := range pods[k] {
+			if p.Spec.NodeName != "" {
+				on[p.Spec.NodeName] = true
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(on)) {
+			lower := b.k8sNode(name)
+			b.add(importer.NodeEntry{Node: lower, Attrs: []graph.AttrValue{b.value("cluster", b.cluster), b.value("name", name)}})
+			b.frag.RidesOver = append(b.frag.RidesOver, importer.RidesOver{Upper: k.id(), Lower: lower.ID})
+		}
 	}
 
+	serves := map[[2]string]map[workloadKey]bool{}
+	for _, sl := range c.slices {
+		svc := [2]string{sl.Metadata.Namespace, sl.Metadata.Labels["kubernetes.io/service-name"]}
+		if svc[1] == "" {
+			continue
+		}
+		for _, ep := range sl.Endpoints {
+			k, ok := workloadKey{}, false
+			if r := ep.TargetRef; r != nil && r.Kind == KindPod {
+				k, ok = podWorkload[[2]string{cmp.Or(r.Namespace, svc[0]), r.Name}]
+			}
+			for _, addr := range ep.Addresses {
+				if ok {
+					break
+				}
+				k, ok = ipWorkload[[2]string{svc[0], addr}]
+			}
+			if !ok {
+				continue
+			}
+			if serves[svc] == nil {
+				serves[svc] = map[workloadKey]bool{}
+			}
+			serves[svc][k] = true
+		}
+	}
+	services := map[[2]string]graph.ID{}
 	for _, s := range sortByName(c.services, func(s service) objectMeta { return s.Metadata }) {
-		b.namespaced("k8s-service", s.Metadata)
+		attrs := []graph.AttrValue{b.value("service-type", cmp.Or(s.Spec.Type, "ClusterIP"))}
+		cips := s.Spec.ClusterIPs
+		if len(cips) == 0 && s.Spec.ClusterIP != "" {
+			cips = []string{s.Spec.ClusterIP}
+		}
+		cips = slices.DeleteFunc(slices.Clone(cips), func(ip string) bool { return ip == "None" })
+		if v := sortedList(cips); v != "" {
+			attrs = append(attrs, b.value("cluster-ips", v))
+		}
+		external := slices.Clone(s.Spec.ExternalIPs)
+		for _, lb := range s.Status.LoadBalancer.Ingress {
+			external = append(external, lb.IP, lb.Hostname)
+		}
+		external = append(external, s.Spec.ExternalName)
+		if v := sortedList(external); v != "" {
+			attrs = append(attrs, b.value("external-addresses", v))
+		}
+		var ports []string
+		for _, p := range s.Spec.Ports {
+			ports = append(ports, p.String())
+		}
+		if len(ports) > 0 {
+			attrs = append(attrs, b.value("ports", strings.Join(ports, listSep)))
+		}
+		key := [2]string{s.Metadata.Namespace, s.Metadata.Name}
+		id := b.namespaced("k8s-service", s.Metadata, attrs)
+		services[key] = id
+		for _, k := range slices.SortedFunc(maps.Keys(serves[key]), compareKeys) {
+			b.frag.RidesOver = append(b.frag.RidesOver, importer.RidesOver{Upper: id, Lower: k.id()})
+		}
 	}
+
 	for _, in := range sortByName(c.ingresses, func(in ingress) objectMeta { return in.Metadata }) {
-		b.namespaced("k8s-ingress", in.Metadata)
+		var hosts, paths []string
+		backends := map[string]bool{}
+		if d := in.Spec.DefaultBackend; d != nil && d.Service != nil {
+			backends[d.Service.Name] = true
+		}
+		for _, r := range in.Spec.Rules {
+			hosts = append(hosts, r.Host)
+			if r.HTTP == nil {
+				continue
+			}
+			for _, p := range r.HTTP.Paths {
+				paths = append(paths, r.Host+cmp.Or(p.Path, "/"))
+				if p.Backend.Service != nil {
+					backends[p.Backend.Service.Name] = true
+				}
+			}
+		}
+		var attrs []graph.AttrValue
+		if v := sortedList(hosts); v != "" {
+			attrs = append(attrs, b.value("hosts", v))
+		}
+		if v := sortedList(paths); v != "" {
+			attrs = append(attrs, b.value("paths", v))
+		}
+		id := b.namespaced("k8s-ingress", in.Metadata, attrs)
+		for _, name := range slices.Sorted(maps.Keys(backends)) {
+			if lower, ok := services[[2]string{in.Metadata.Namespace, name}]; ok {
+				b.frag.RidesOver = append(b.frag.RidesOver, importer.RidesOver{Upper: id, Lower: lower})
+			}
+		}
 	}
+}
+
+// labelsOf returns the labels of the workload's pods: those of its pod
+// template, so that they do not depend on which pods run, or else those
+// of its first pod.
+func (c *cluster) labelsOf(k workloadKey, pods []pod) map[string]string {
+	if w := c.workloads[k]; w != nil && w.Spec.Template.Metadata.Labels != nil {
+		return w.Spec.Template.Metadata.Labels
+	}
+	if len(pods) > 0 {
+		return pods[0].Metadata.Labels
+	}
+	return nil
+}
+
+func (b *builder) policies(policies []networkPolicy, k workloadKey, labels map[string]string) []graph.AttrValue {
+	var names []string
+	var in, out bool
+	for _, np := range policies {
+		if np.Metadata.Namespace != k.namespace || !np.Spec.PodSelector.matches(labels) {
+			continue
+		}
+		names = append(names, np.Metadata.Name)
+		i, o := np.restricts()
+		in, out = in || i, out || o
+	}
+	attrs := []graph.AttrValue{
+		b.value("ingress-restricted", strconv.FormatBool(in)),
+		b.value("egress-restricted", strconv.FormatBool(out)),
+	}
+	if v := sortedList(names); v != "" {
+		attrs = append(attrs, b.value("network-policies", v))
+	}
+	return attrs
+}
+
+func (b *builder) k8sNode(name string) graph.Node {
+	return graph.Node{ID: graph.ID("k8s-node:" + name), Type: "k8s-node", Layer: graph.L3}
 }
 
 // podIPs lists the addresses of pods sorted and without repeats, so that
 // the value does not change when pods only change names or order.
 func podIPs(pods []pod) string {
-	var addrs []netip.Addr
-	var other []string
+	var ips []string
 	for _, p := range pods {
-		for _, ip := range p.ips() {
-			if a, err := netip.ParseAddr(ip); err == nil {
-				addrs = append(addrs, a)
-			} else {
-				other = append(other, ip)
-			}
+		ips = append(ips, p.ips()...)
+	}
+	return sortedList(ips)
+}
+
+// sortedList joins values, sorted and without repeats, with listSep.
+// Addresses and prefixes sort by value, before anything else.
+func sortedList(values []string) string {
+	type entry struct {
+		prefix netip.Prefix
+		ok     bool
+		s      string
+	}
+	entries := make([]entry, 0, len(values))
+	for _, v := range values {
+		if a, err := netip.ParseAddr(v); err == nil {
+			entries = append(entries, entry{netip.PrefixFrom(a, a.BitLen()), true, a.String()})
+		} else if p, err := netip.ParsePrefix(v); err == nil {
+			entries = append(entries, entry{p, true, p.String()})
+		} else if v != "" {
+			entries = append(entries, entry{s: v})
 		}
 	}
-	slices.SortFunc(addrs, netip.Addr.Compare)
-	slices.Sort(other)
-	out := make([]string, 0, len(addrs)+len(other))
-	for _, a := range slices.Compact(addrs) {
-		out = append(out, a.String())
+	slices.SortFunc(entries, func(x, y entry) int {
+		switch {
+		case x.ok && y.ok:
+			return cmp.Or(x.prefix.Addr().Compare(y.prefix.Addr()), cmp.Compare(x.prefix.Bits(), y.prefix.Bits()))
+		case x.ok != y.ok:
+			if x.ok {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(x.s, y.s)
+	})
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if len(out) == 0 || out[len(out)-1] != e.s {
+			out = append(out, e.s)
+		}
 	}
-	return strings.Join(append(out, slices.Compact(other)...), listSep)
+	return strings.Join(out, listSep)
 }
 
 // listSep separates the entries of an attribute that holds a list.
 const listSep = ", "
 
-func (b *builder) namespaced(typ string, m objectMeta) {
+func (b *builder) namespaced(typ string, m objectMeta, attrs []graph.AttrValue) graph.ID {
+	id := graph.ID(typ + ":" + m.Namespace + "/" + m.Name)
 	b.add(importer.NodeEntry{
-		Node: graph.Node{ID: graph.ID(typ + ":" + m.Namespace + "/" + m.Name), Type: typ, Layer: graph.Overlay},
-		Attrs: []graph.AttrValue{
+		Node: graph.Node{ID: id, Type: typ, Layer: graph.Overlay},
+		Attrs: append([]graph.AttrValue{
 			b.value("cluster", b.cluster),
 			b.value("namespace", m.Namespace),
 			b.value("name", m.Name),
-		},
+		}, attrs...),
 	})
+	return id
 }
 
 func sortByName[T any](list []T, meta func(T) objectMeta) []T {
