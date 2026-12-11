@@ -21,6 +21,34 @@ import (
 // no seed answered. Stage stages nothing then.
 var ErrNothingFound = errors.New("discovery found nothing")
 
+// Reason is why a run staged nothing.
+type Reason string
+
+// The reasons Why reports.
+const (
+	// Cancelled: the run's context was cancelled before it finished.
+	Cancelled Reason = "cancelled"
+	// NothingFound: the run finished without finding any element.
+	NothingFound Reason = "nothing-found"
+	// Failed: the run could not finish, or its result could not be staged.
+	Failed Reason = "failed"
+)
+
+// Why tells why Stage returned err and staged nothing. It returns "" for a
+// nil err.
+func Why(err error) Reason {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, context.Canceled):
+		return Cancelled
+	case errors.Is(err, ErrNothingFound):
+		return NothingFound
+	default:
+		return Failed
+	}
+}
+
 // Result is what a discovery run found.
 type Result struct {
 	// Fragment holds the devices, interfaces and links found, as observed
@@ -76,10 +104,16 @@ type Stager interface {
 // alongside.
 //
 // Stage stages nothing and returns an error when the run does not finish,
-// when its fragment is empty (ErrNothingFound, with the device errors still
-// returned), or when the merge engine refuses the fragment.
+// when ctx ends while it runs even if the run returns no error, when its
+// fragment is empty (ErrNothingFound), or when the merge engine refuses the
+// fragment. The device errors are returned in each case, and Why tells the
+// cases apart. A partial result is never staged: in the preview it would
+// look like the whole network and could be confirmed by mistake.
 func Stage(ctx context.Context, p Stager, r Run) (merge.Staged, []DeviceError, error) {
 	res, err := r.Discover(ctx)
+	if err == nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		return merge.Staged{}, res.Errors, fmt.Errorf("discovery %s: %w", r.Source(), err)
 	}
