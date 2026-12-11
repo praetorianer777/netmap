@@ -11,11 +11,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/praetorianer777/netmap/internal/api"
+	"github.com/praetorianer777/netmap/internal/auth"
 	"github.com/praetorianer777/netmap/internal/graph"
 	"github.com/praetorianer777/netmap/internal/importer"
 	_ "github.com/praetorianer777/netmap/internal/importer/bpftool"
@@ -54,7 +56,13 @@ type config struct {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Args[1:], os.Stderr); err != nil {
+	var err error
+	if len(os.Args) > 1 && os.Args[1] == "user" {
+		err = runUser(os.Args[2:], os.Stdin, os.Stderr)
+	} else {
+		err = run(ctx, os.Args[1:], os.Stderr)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "netmap:", err)
 		os.Exit(1)
 	}
@@ -97,11 +105,23 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 
 // newServer serves the web interface, the API under /api/ and /healthz.
 // The API serves the graph and node positions of st, saves the graph after
-// each confirmed import and the positions after each change to them.
-func newServer(live *types.Live, st *store.Store) http.Handler {
+// each confirmed import and the positions after each change to them. When
+// signIn is not nil, the API answers only requests signed in with it; the
+// web interface's files and /healthz hold nothing of the graph and answer
+// everyone, so that a browser can load the sign-in form.
+func newServer(live *types.Live, st *store.Store, signIn *auth.Auth) http.Handler {
+	h, _ := newServerAPI(live, st, signIn)
+	return h
+}
+
+// newServerAPI is newServer that also returns the API it serves.
+func newServerAPI(live *types.Live, st *store.Store, signIn *auth.Auth) (http.Handler, *api.Server) {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", web.Handler())
 	apiHandler := api.NewForGraph(st.Graph(), live, importer.Default(), st.Sync)
+	if signIn != nil {
+		apiHandler.RequireSignIn(signIn)
+	}
 	stored := st.Positions()
 	initial := make(map[graph.ID]api.Position, len(stored))
 	for id, p := range stored {
@@ -123,7 +143,7 @@ func newServer(live *types.Live, st *store.Store) http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		io.WriteString(w, "ok\n")
 	})
-	return mux
+	return mux, apiHandler
 }
 
 // run serves until ctx is cancelled, then shuts the server down gracefully.
@@ -158,8 +178,17 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: newServer(live, st), ReadHeaderTimeout: 10 * time.Second}
+	signIn, err := signInFor(ln.Addr(), cfg.dataDir)
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	handler, apiServer := newServerAPI(live, st, signIn)
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	fmt.Fprintf(out, "netmap listening on http://%s\n", ln.Addr())
+	if signIn != nil {
+		fmt.Fprintf(out, "netmap: other machines can reach %s; sign-in required, users in %s\n", ln.Addr(), filepath.Join(cfg.dataDir, auth.UsersFileName))
+	}
 	r := live.Registry()
 	fmt.Fprintf(out, "netmap: %d types, watching %s\n", len(r.NodeTypes())+len(r.LinkTypes()), cfg.typesDir)
 	fmt.Fprintf(out, "netmap: history in %s\n", st.Path())
@@ -171,7 +200,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	watched := make(chan struct{})
 	go func() {
 		defer close(watched)
-		watchTypes(watchCtx, live, cfg.typesDir, types.DefaultPollInterval, out)
+		watchTypes(watchCtx, live, cfg.typesDir, types.DefaultPollInterval, apiServer.UndefinedTypes, out)
 	}()
 	defer func() {
 		stopWatch()
@@ -190,6 +219,23 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	return srv.Shutdown(shutdownCtx)
 }
 
+// signInFor returns nil when addr is loopback and the sign-in for the
+// users in dataDir otherwise. It refuses an address other machines can
+// reach while there is no user to sign in with.
+func signInFor(addr net.Addr, dataDir string) (*auth.Auth, error) {
+	if isLoopback(addr) {
+		return nil, nil
+	}
+	n, err := auth.CountUsers(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, fmt.Errorf("listening on %s lets other machines reach netmap, which then requires signing in, but %s holds no user; add one with: netmap user add --data-dir %s <name>", addr, dataDir, dataDir)
+	}
+	return auth.New(dataDir), nil
+}
+
 func openTypes(cfg config) (*types.Live, error) {
 	if cfg.typesDirSet {
 		if _, err := os.Stat(cfg.typesDir); err != nil {
@@ -203,11 +249,21 @@ func openTypes(cfg config) (*types.Live, error) {
 	return live, nil
 }
 
-func watchTypes(ctx context.Context, live *types.Live, dir string, interval time.Duration, out io.Writer) {
+// watchTypes reloads the types of live from dir and reports each reload to
+// out, together with every element of the graph whose type the reloaded
+// types no longer define, as undefined returns them.
+func watchTypes(ctx context.Context, live *types.Live, dir string, interval time.Duration, undefined func() ([]graph.Node, []graph.Link), out io.Writer) {
 	live.Watch(ctx, types.WatchOptions{
 		Interval: interval,
 		OnReload: func(c types.Change) {
 			fmt.Fprintf(out, "netmap: types reloaded from %s: %v\n", dir, c)
+			nodes, links := undefined()
+			for _, n := range nodes {
+				fmt.Fprintf(out, "netmap: node %q has type %q, which is no longer defined\n", n.ID, n.Type)
+			}
+			for _, l := range links {
+				fmt.Fprintf(out, "netmap: link %q has type %q, which is no longer defined\n", l.ID, l.Type)
+			}
 		},
 		OnError: func(err error) {
 			fmt.Fprintf(out, "netmap: types in %s not reloaded, previous types stay in use: %v\n", dir, err)

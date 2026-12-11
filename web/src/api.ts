@@ -107,6 +107,45 @@ export function attr(el: GraphNode, name: string): string | undefined {
   return (values.find((a) => a.state === 'observed') ?? values[0])?.value;
 }
 
+/** Whether the server requires signing in and, when it does, who is signed in. */
+export interface Session {
+  name?: string;
+  signInRequired: boolean;
+}
+
+/** Returns the session, or null when the server requires signing in and there is none. */
+export async function fetchSession(signal?: AbortSignal): Promise<Session | null> {
+  const res = await fetch('/api/v1/session', { signal, headers: { Accept: 'application/json' } });
+  if (res.status === 401) return null;
+  if (!res.ok) throw await failure('GET', '/api/v1/session', res);
+  return (await res.json()) as Session;
+}
+
+/** Signs in; the server keeps the session in an HttpOnly cookie. */
+export async function signIn(name: string, password: string): Promise<Session> {
+  const res = await fetch('/api/v1/session', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, password }),
+  });
+  if (!res.ok) {
+    let msg = res.status === 401 ? 'Wrong name or password.' : `${res.status} ${res.statusText}`;
+    try {
+      const body = (await res.json()) as { error?: unknown };
+      if (res.status !== 401 && typeof body.error === 'string') msg = body.error;
+    } catch {
+      // The body is no JSON error; the status line has to do.
+    }
+    throw new Error(msg);
+  }
+  return (await res.json()) as Session;
+}
+
+export async function signOut(): Promise<void> {
+  const res = await fetch('/api/v1/session', { method: 'DELETE' });
+  if (!res.ok && res.status !== 401) throw await failure('DELETE', '/api/v1/session', res);
+}
+
 export type DiscoveryState = 'running' | 'done' | 'failed' | 'cancelled';
 
 export interface DeviceError {
@@ -158,11 +197,48 @@ export function cancelDiscovery(id: string): Promise<Discovery> {
 
 export type Action = 'add' | 'change' | 'change-source' | 'remove';
 
+/** A value together with the importer, collector or person that supplied it. */
+export interface SourcedValue {
+  value: string;
+  source: string;
+}
+
+/** One attribute value an import sets, replaces or takes away. */
+export interface ValuePreview {
+  action: Action;
+  name: string;
+  state: State;
+  /** What the graph holds now; absent for add. */
+  old?: SourcedValue;
+  /** What the import sets; absent for remove. */
+  new?: SourcedValue;
+}
+
 export interface ElementPreview {
   action: Action;
+  /** Graph ID of the element. */
   id: string;
+  /** ID of the element in the imported input. */
+  from: string;
   type: string;
   layer: Layer;
+  /** Graph IDs of a link's ends; absent for nodes. */
+  a?: string;
+  b?: string;
+  values: ValuePreview[];
+}
+
+export interface RidesOverPreview {
+  action: Action;
+  upper: string;
+  lower: string;
+}
+
+/** What confirming an import would change; elements it leaves unchanged are left out. */
+export interface Preview {
+  nodes: ElementPreview[];
+  links: ElementPreview[];
+  ridesOver: RidesOverPreview[];
 }
 
 /** A pending import: what confirming it would change in the graph. */
@@ -170,7 +246,7 @@ export interface PendingImport {
   id: string;
   importer: string;
   source: string;
-  preview: { nodes: ElementPreview[]; links: ElementPreview[]; ridesOver: unknown[] };
+  preview: Preview;
 }
 
 export function fetchImport(id: string, signal?: AbortSignal): Promise<PendingImport> {

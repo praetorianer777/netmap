@@ -86,7 +86,7 @@ func (g *Graph) RemoveRidesOver(upper, lower ID) error {
 // the node or link id. It removes nothing and returns ErrUnknownElement
 // when id is not in the graph, ErrUnknownValue when id holds no such
 // value, or ErrMissingRequired when the type of id marks the attribute as
-// required and this is its last value.
+// required and the value in the other state is missing or empty.
 func (g *Graph) RemoveAttr(id ID, name string, state State) error {
 	if !g.has(id) {
 		return fmt.Errorf("remove attribute %q: %w: %q", name, ErrUnknownElement, id)
@@ -95,11 +95,7 @@ func (g *Graph) RemoveAttr(id ID, name string, state State) error {
 	if _, ok := g.attrs[id][key]; !ok {
 		return fmt.Errorf("remove attribute %q of %q: %w: no %s value", name, id, ErrUnknownValue, state)
 	}
-	other := attrKey{name, Intended}
-	if state == Intended {
-		other.state = Observed
-	}
-	if _, ok := g.attrs[id][other]; !ok && slices.Contains(g.types.Required(g.typeOf(id)), name) {
+	if g.soleRequiredValue(id, name, state) {
 		return fmt.Errorf("remove attribute %q of %q: %w: it is the attribute's last value", name, id, ErrMissingRequired)
 	}
 	g.commit(change{kind: attrRemoved, at: g.changeTime(), id: id, key: key})

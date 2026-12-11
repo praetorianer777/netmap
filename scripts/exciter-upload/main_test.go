@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,7 +84,16 @@ func uploadTo(t *testing.T, f *fakeExciter, tags []scan.Tag) (string, error) {
 		t.Fatal(err)
 	}
 	o := options{project: "NETMAP", job: "go", word: "Verifies", wait: 5 * time.Second, poll: time.Millisecond}
-	ci := ciRun{repository: "praetorianer777/netmap", commit: "abc", branch: "main", runURL: "https://example/run/1", fileURL: "https://example/blob/abc/"}
+	t.Setenv("GITHUB_REPOSITORY", "praetorianer777/netmap")
+	t.Setenv("GITHUB_SHA", "abc")
+	t.Setenv("GITHUB_REF_NAME", "main")
+	t.Setenv("GITHUB_SERVER_URL", "https://github.com")
+	t.Setenv("GITHUB_RUN_ID", "1")
+	t.Setenv("GITHUB_RUN_ATTEMPT", "1")
+	ci, err := ciFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
 	err = upload(c, o, ci, tags, []string{file})
 	if strings.Contains(logs.String(), "secret") {
 		t.Error("the log shows the token")
@@ -120,6 +130,18 @@ func TestUploadReadsTheWrappedTagWords(t *testing.T) {
 	}
 	if len(f.runFiles) != 1 || f.runForm["job"] != "go" || f.runForm["branch"] != "main" {
 		t.Errorf("test run form %v, files %v", f.runForm, f.runFiles)
+	}
+	fileURL, _ := f.scans[0]["fileUrl"].(string)
+	if want := "https://github.com/praetorianer777/netmap/blob/{commit}/{path}#L{line}"; fileURL != want {
+		t.Errorf("sent fileUrl %q, want %q", fileURL, want)
+	}
+	if u, err := url.Parse(fileURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		t.Errorf("sent fileUrl %q is no http or https link", fileURL)
+	}
+	for _, p := range []string{"{commit}", "{path}", "{line}"} {
+		if !strings.Contains(fileURL, p) {
+			t.Errorf("sent fileUrl %q lacks %s", fileURL, p)
+		}
 	}
 	for _, want := range []string{"OTHER-R2", "matched:    1", "code scan s1: 1 tags, 1 linked"} {
 		if !strings.Contains(logs, want) {

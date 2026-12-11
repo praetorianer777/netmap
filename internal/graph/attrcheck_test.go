@@ -24,6 +24,7 @@ types:
       - {name: mgmt-ip, type: ip-address}
       - {name: mgmt-net, type: ip-prefix}
       - {name: base-mac, type: mac-address}
+      - {name: description}
   - name: cable
     kind: link
     layer: physical
@@ -31,6 +32,7 @@ types:
     attributes:
       - {name: label, type: string}
       - {name: length-m, type: integer}
+      - {name: note, type: string}
 `
 
 func TestAttributeCheckedAgainstType(t *testing.T) {
@@ -47,11 +49,12 @@ func TestAttributeCheckedAgainstType(t *testing.T) {
 			{ID: "sw1", Type: "switch", Layer: graph.Physical},
 			{ID: "sw2", Type: "switch", Layer: graph.Physical},
 		} {
-			if err := g.AddNode(n); err != nil {
+			if err := g.AddNode(n, graph.AttrValue{Name: "hostname", State: graph.Intended, Value: string(n.ID), Source: "importer:netplan"}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if err := g.AddLink(graph.Link{ID: "c1", Type: "cable", Layer: graph.Physical, A: "sw1", B: "sw2"}); err != nil {
+		if err := g.AddLink(graph.Link{ID: "c1", Type: "cable", Layer: graph.Physical, A: "sw1", B: "sw2"},
+			graph.AttrValue{Name: "label", State: graph.Intended, Value: "c1", Source: "importer:netplan"}); err != nil {
 			t.Fatal(err)
 		}
 		return g
@@ -96,12 +99,24 @@ func TestAttributeCheckedAgainstType(t *testing.T) {
 		g := setup(t)
 		for _, v := range []string{"", "sw1.fra1", "10.0.0.300", "äöü / \t"} {
 			for _, state := range states {
-				if err := g.SetAttr("sw1", state, "hostname", v, "user:alice"); err != nil {
-					t.Errorf("%s hostname %q: %v", state, v, err)
+				if err := g.SetAttr("sw1", state, "description", v, "user:alice"); err != nil {
+					t.Errorf("%s description %q: %v", state, v, err)
 				}
-				if err := g.SetAttr("c1", state, "label", v, "user:alice"); err != nil {
-					t.Errorf("%s label %q: %v", state, v, err)
+				if err := g.SetAttr("c1", state, "note", v, "user:alice"); err != nil {
+					t.Errorf("%s note %q: %v", state, v, err)
 				}
+			}
+		}
+	})
+
+	t.Run("empty value of a required string is refused", func(t *testing.T) {
+		g := setup(t)
+		for _, a := range []struct {
+			id   graph.ID
+			name string
+		}{{"sw1", "hostname"}, {"c1", "label"}} {
+			if err := g.SetAttr(a.id, graph.Intended, a.name, "", "user:alice"); !errors.Is(err, graph.ErrMissingRequired) {
+				t.Errorf("empty %s: got %v, want ErrMissingRequired", a.name, err)
 			}
 		}
 	})

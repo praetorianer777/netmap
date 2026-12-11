@@ -1,6 +1,7 @@
 package bpftool_test
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"reflect"
@@ -211,51 +212,6 @@ func TestBpftoolImporter(t *testing.T) {
 		}
 	})
 
-	t.Run("reload", func(t *testing.T) {
-		g := graph.New(reg)
-		first, err := importer.ImportFor(imp, netInput, source, source)
-		if err != nil {
-			t.Fatalf("Import: %v", err)
-		}
-		mergeInto(t, g, reg, first)
-		before := len(g.Nodes())
-		reloaded, err := importer.ImportFor(imp, reloadedInput, source, source)
-		if err != nil {
-			t.Fatalf("Import: %v", err)
-		}
-		plan := mergeInto(t, g, reg, reloaded)
-		if len(g.Nodes()) != before {
-			t.Errorf("graph has %d nodes after reload; want %d", len(g.Nodes()), before)
-		}
-		changed := map[string]string{}
-		for _, c := range plan.Nodes {
-			if c.New {
-				t.Errorf("reload adds node %q", c.Node.ID)
-			}
-			for _, a := range c.Attrs {
-				if c.Node.Type != "ebpf-program" || a.Name != "program-id" {
-					t.Errorf("reload changes %s of %q to %q; want only program-id", a.Name, c.Node.ID, a.Value)
-					continue
-				}
-				changed[string(c.Node.ID)] = a.Value
-			}
-		}
-		wantIDs := []string{"1033", "1040", "1041", "1042", "1050"}
-		var gotIDs []string
-		for _, n := range g.Nodes() {
-			if v, ok := g.Attr(n.ID, graph.Observed, "program-id"); ok {
-				gotIDs = append(gotIDs, v.Value)
-			}
-		}
-		slices.Sort(gotIDs)
-		if !reflect.DeepEqual(gotIDs, wantIDs) || len(changed) != len(wantIDs) {
-			t.Errorf("program IDs after reload = %v (changed %v); want %v", gotIDs, changed, wantIDs)
-		}
-		if len(plan.RidesOver) != 0 {
-			t.Errorf("reload adds rides-over %v; want none", plan.RidesOver)
-		}
-	})
-
 	t.Run("merges with iproute2", func(t *testing.T) {
 		const host = "web01"
 		g := graph.New(reg)
@@ -307,6 +263,110 @@ func TestBpftoolImporter(t *testing.T) {
 			name, _ := g.Attr(lower[0], graph.Observed, "name")
 			if name.Value != iface.Value {
 				t.Errorf("%q on interface %q rides over %q", n.ID, iface.Value, name.Value)
+			}
+		}
+	})
+}
+
+func TestReloadedEBPFProgramUpdatesExistingNode(t *testing.T) {
+	req.Verifies(t, "NETMAP-R87")
+
+	imp, ok := importer.Default().Get("bpftool")
+	if !ok {
+		t.Fatal("bpftool importer is not registered")
+	}
+	netInput := readFile(t, "testdata/web01-net.json")
+	reloadedInput := readFile(t, "testdata/web01-net-reloaded.json")
+	reg, err := types.Builtin()
+	if err != nil {
+		t.Fatalf("Builtin: %v", err)
+	}
+
+	t.Run("same programs reloaded", func(t *testing.T) {
+		g := graph.New(reg)
+		first, err := importer.ImportFor(imp, netInput, source, source)
+		if err != nil {
+			t.Fatalf("Import: %v", err)
+		}
+		mergeInto(t, g, reg, first)
+		before := len(g.Nodes())
+		reloaded, err := importer.ImportFor(imp, reloadedInput, source, source)
+		if err != nil {
+			t.Fatalf("Import: %v", err)
+		}
+		plan := mergeInto(t, g, reg, reloaded)
+		if len(g.Nodes()) != before {
+			t.Errorf("graph has %d nodes after reload; want %d", len(g.Nodes()), before)
+		}
+		changed := map[string]string{}
+		for _, c := range plan.Nodes {
+			if c.New {
+				t.Errorf("reload adds node %q", c.Node.ID)
+			}
+			for _, a := range c.Attrs {
+				if c.Node.Type != "ebpf-program" || a.Name != "program-id" {
+					t.Errorf("reload changes %s of %q to %q; want only program-id", a.Name, c.Node.ID, a.Value)
+					continue
+				}
+				changed[string(c.Node.ID)] = a.Value
+			}
+		}
+		wantIDs := []string{"1033", "1040", "1041", "1042", "1050"}
+		var gotIDs []string
+		for _, n := range g.Nodes() {
+			if v, ok := g.Attr(n.ID, graph.Observed, "program-id"); ok {
+				gotIDs = append(gotIDs, v.Value)
+			}
+		}
+		slices.Sort(gotIDs)
+		if !reflect.DeepEqual(gotIDs, wantIDs) || len(changed) != len(wantIDs) {
+			t.Errorf("program IDs after reload = %v (changed %v); want %v", gotIDs, changed, wantIDs)
+		}
+		if len(plan.RidesOver) != 0 {
+			t.Errorf("reload adds rides-over %v; want none", plan.RidesOver)
+		}
+	})
+
+	t.Run("program replaced by another", func(t *testing.T) {
+		g := graph.New(reg)
+		first, err := importer.ImportFor(imp, netInput, source, source)
+		if err != nil {
+			t.Fatalf("Import: %v", err)
+		}
+		mergeInto(t, g, reg, first)
+		before := g.Nodes()
+		var egress graph.ID
+		for _, n := range before {
+			if hook, ok := g.Attr(n.ID, graph.Observed, "hook"); ok && hook.Value == bpftool.HookTCEgress {
+				egress = n.ID
+			}
+		}
+		if egress == "" {
+			t.Fatal("no tc-egress program after the first import")
+		}
+
+		replaced := bytes.Replace(netInput, []byte(`"name": "lb_egress:[520]",
+                "id": 520`), []byte(`"name": "shaper:[2001]",
+                "id": 2001`), 1)
+		if bytes.Equal(replaced, netInput) {
+			t.Fatal("test input does not contain the lb_egress program")
+		}
+		second, err := importer.ImportFor(imp, replaced, source, source)
+		if err != nil {
+			t.Fatalf("Import: %v", err)
+		}
+		plan := mergeInto(t, g, reg, second)
+		for _, c := range plan.Nodes {
+			if c.New {
+				t.Errorf("replacement adds node %q", c.Node.ID)
+			}
+		}
+		if after := g.Nodes(); !reflect.DeepEqual(after, before) {
+			t.Errorf("nodes after replacement = %v; want %v", after, before)
+		}
+		for name, want := range map[string]string{"program-id": "2001", "program-name": "shaper", "interface": "bond0", "position": "1"} {
+			if v, _ := g.Attr(egress, graph.Observed, name); v.Value != want {
+				t.Errorf("%s of %q = %q; want %q", name, egress, v.Value, want)
 			}
 		}
 	})
