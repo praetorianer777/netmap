@@ -122,6 +122,10 @@ func (d *document) validate(t *testing.T, at string, s *schema, v any) {
 		if _, ok := v.(float64); !ok {
 			t.Errorf("%s: %v is not a number", at, v)
 		}
+	case "integer":
+		if f, ok := v.(float64); !ok || f != float64(int64(f)) {
+			t.Errorf("%s: %v is not an integer", at, v)
+		}
 	case "boolean":
 		if _, ok := v.(bool); !ok {
 			t.Errorf("%s: %v is not a boolean", at, v)

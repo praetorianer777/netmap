@@ -125,12 +125,17 @@ type Config struct {
 	// Source goes into the Source of every attribute value; empty means
 	// DefaultSource.
 	Source string
+	// Progress, unless nil, is called from the discovering goroutine when
+	// the walk starts and after each device it tried to poll.
+	Progress func(discovery.Progress)
 	// Dial opens a client to one agent; nil means NewClient, which speaks
 	// SNMP over UDP. Tests and other transports replace it.
 	Dial func(ctx context.Context, cfg Config, address string) (Client, error)
 }
 
-func (c Config) validate() error {
+// Validate reports why c cannot start a discovery, as an error wrapping
+// ErrConfig, or nil when it can. Discover calls it first.
+func (c Config) Validate() error {
 	if len(c.Seeds) == 0 {
 		return fmt.Errorf("%w: no seed address", ErrConfig)
 	}
@@ -236,7 +241,7 @@ func (d *device) iface(p port) string {
 // then. A device that cannot be polled goes into Result.Errors and the walk
 // goes on.
 func Discover(ctx context.Context, cfg Config) (Result, error) {
-	if err := cfg.validate(); err != nil {
+	if err := cfg.Validate(); err != nil {
 		return Result{}, err
 	}
 	cfg.Port = cmp.Or(cfg.Port, DefaultPort)
@@ -268,8 +273,15 @@ func (w *walker) walk(ctx context.Context) error {
 		enqueue(s, 0)
 	}
 	polled := map[string]bool{}
-	answered := 0
+	answered, visited := 0, 0
+	report := func() {
+		if w.cfg.Progress != nil {
+			w.cfg.Progress(discovery.Progress{Visited: visited, Total: visited + len(queue), Errors: slices.Clone(w.errs)})
+		}
+	}
+	defer report()
 	for len(queue) > 0 {
+		report()
 		if w.cfg.MaxDevices > 0 && answered >= w.cfg.MaxDevices {
 			return nil
 		}
@@ -279,6 +291,7 @@ func (w *walker) walk(ctx context.Context) error {
 			return err
 		}
 		info, err := w.poll(ctx, t.address)
+		visited++
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return ctxErr
