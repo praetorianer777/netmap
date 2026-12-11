@@ -299,3 +299,43 @@ export function confirmImport(id: string): Promise<void> {
 export function discardImport(id: string): Promise<void> {
   return act('DELETE', `/api/v1/imports/${encodeURIComponent(id)}`);
 }
+
+export type ProblemKind = 'undefined-type' | 'missing-required' | 'undeclared-attribute' | 'layer-mismatch';
+
+/** One way in which an element does not fit its type. */
+export interface Problem {
+  kind: ProblemKind;
+  /** The attribute, for missing-required and undeclared-attribute. */
+  attribute?: string;
+  /** The type's layer, for layer-mismatch. */
+  typeLayer?: Layer;
+}
+
+/** A node or link that does not fit its type as the types are defined now. */
+export interface Misfit {
+  kind: 'node' | 'link';
+  id: string;
+  type: string;
+  layer: Layer;
+  problems: Problem[];
+}
+
+export async function fetchMisfits(signal?: AbortSignal): Promise<Misfit[]> {
+  return (await get<{ misfits: Misfit[] }>('/api/v1/misfits', signal)).misfits;
+}
+
+/** A node or link type as GET /api/v1/types lists it; only what the web interface uses. */
+export interface TypeInfo {
+  name: string;
+  kind: 'node' | 'link';
+  layer: Layer;
+}
+
+export async function fetchTypes(signal?: AbortSignal): Promise<{ nodeTypes: TypeInfo[]; linkTypes: TypeInfo[] }> {
+  return get<{ nodeTypes: TypeInfo[]; linkTypes: TypeInfo[] }>('/api/v1/types', signal);
+}
+
+/** Gives the node or link another type; returns the element as it is now. */
+export function setElementType(kind: 'node' | 'link', id: string, type: string): Promise<GraphNode> {
+  return send<GraphNode>('PUT', `/api/v1/${kind}s/${encodeURIComponent(id)}/type`, { type });
+}
