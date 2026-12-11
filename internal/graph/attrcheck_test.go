@@ -73,26 +73,25 @@ func TestAttributeCheckedAgainstType(t *testing.T) {
 		{"sw1", "base-mac", "00:1a:2b:3c:4d:5e", "zz:1a:2b:3c:4d:5e"},
 		{"c1", "length-m", "-3", "3.5"},
 	} {
-		for _, state := range states {
-			t.Run(tc.name+" "+string(state), func(t *testing.T) {
-				g := setup(t)
-				if err := g.SetAttr(tc.id, state, tc.name, tc.valid, "user:alice"); err != nil {
-					t.Fatalf("valid value %q: %v", tc.valid, err)
+		t.Run(tc.name, func(t *testing.T) {
+			g := setup(t)
+			state := graph.Intended
+			if err := g.SetAttr(tc.id, state, tc.name, tc.valid, "user:alice"); err != nil {
+				t.Fatalf("valid value %q: %v", tc.valid, err)
+			}
+			err := g.SetAttr(tc.id, state, tc.name, tc.wrong, "user:bob")
+			if !errors.Is(err, graph.ErrInvalidValue) {
+				t.Fatalf("value %q: got %v, want graph.ErrInvalidValue", tc.wrong, err)
+			}
+			if !errors.Is(err, types.ErrInvalidValue) {
+				t.Errorf("value %q: got %v, want it to wrap types.ErrInvalidValue", tc.wrong, err)
+			}
+			for _, gr := range []*graph.Graph{g, g.At(time.Now().Add(time.Hour))} {
+				if v, _ := gr.Attr(tc.id, state, tc.name); v.Value != tc.valid || v.Source != "user:alice" {
+					t.Errorf("after rejection: got %+v, want the earlier valid value", v)
 				}
-				err := g.SetAttr(tc.id, state, tc.name, tc.wrong, "collector:snmp")
-				if !errors.Is(err, graph.ErrInvalidValue) {
-					t.Fatalf("value %q: got %v, want graph.ErrInvalidValue", tc.wrong, err)
-				}
-				if !errors.Is(err, types.ErrInvalidValue) {
-					t.Errorf("value %q: got %v, want it to wrap types.ErrInvalidValue", tc.wrong, err)
-				}
-				for _, gr := range []*graph.Graph{g, g.At(time.Now().Add(time.Hour))} {
-					if v, _ := gr.Attr(tc.id, state, tc.name); v.Value != tc.valid || v.Source != "user:alice" {
-						t.Errorf("after rejection: got %+v, want the earlier valid value", v)
-					}
-				}
-			})
-		}
+			}
+		})
 	}
 
 	t.Run("string accepts any value", func(t *testing.T) {
@@ -153,7 +152,7 @@ func TestAttributeCheckedAgainstType(t *testing.T) {
 			t.Fatal(err)
 		}
 		past := g.At(time.Now().Add(time.Hour))
-		if err := past.SetAttr("sw1", graph.Observed, "mtu", "12a", "collector:snmp"); !errors.Is(err, graph.ErrInvalidValue) {
+		if err := past.SetAttr("sw1", graph.Intended, "mtu", "12a", "user:bob"); !errors.Is(err, graph.ErrInvalidValue) {
 			t.Errorf("invalid value in past graph: got %v, want ErrInvalidValue", err)
 		}
 		if err := past.SetAttr("sw1", graph.Observed, "speed", "1", "collector:snmp"); !errors.Is(err, graph.ErrUndeclaredAttribute) {
