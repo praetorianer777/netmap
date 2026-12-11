@@ -168,11 +168,19 @@ type planned struct {
 // not empty an element carries in either state.
 type identity map[string][]string
 
-// sharesKey reports whether a and b share a value for every attribute of
-// key, which needs both to carry the key completely.
-func (a identity) sharesKey(b identity, key []string) bool {
+// sharesKey reports whether a and b, identities of elements of type t,
+// share a value for every attribute of key, which needs both to carry the
+// key completely. Values compare by the Equal of the attribute's value
+// type, as drift compares them.
+func (c *computer) sharesKey(t types.Type, a, b identity, key []string) bool {
 	for _, k := range key {
-		if !slices.ContainsFunc(a[k], func(v string) bool { return slices.Contains(b[k], v) }) {
+		eq, ok := c.reg.AttrEqual(t.Name, k)
+		if !ok {
+			eq = types.String.Equal
+		}
+		if !slices.ContainsFunc(a[k], func(v string) bool {
+			return slices.ContainsFunc(b[k], func(w string) bool { return eq(v, w) })
+		}) {
 			return false
 		}
 	}
@@ -378,7 +386,7 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 		return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrNoIdentity, strings.Join(missing, ", "))
 	}
 	for _, p := range c.planned[t.Name] {
-		if slices.ContainsFunc(t.Identity, func(key []string) bool { return p.id.sharesKey(id, key) }) {
+		if slices.ContainsFunc(t.Identity, func(key []string) bool { return c.sharesKey(t, p.id, id, key) }) {
 			return "", nil, fmt.Errorf("fragment elements %q and %q of type %q: %w", p.from, from, t.Name, ErrDuplicateIdentity)
 		}
 	}
@@ -391,7 +399,7 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 		gid := c.graphIdentity(cand, t)
 		var by []int
 		for i, key := range t.Identity {
-			if id.sharesKey(gid, key) {
+			if c.sharesKey(t, id, gid, key) {
 				by = append(by, i)
 			}
 		}
