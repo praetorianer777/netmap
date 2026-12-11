@@ -526,22 +526,28 @@ func (m *Mapper) MapHost(s string) string {
 	label, domain, _ := strings.Cut(low, ".")
 	out := m.fake("host", label, format("host-%02d"))
 	if domain != "" {
-		if keepDomains[domain] || strings.HasSuffix(domain, ".cluster.local") {
-			out += "." + domain
-		} else {
-			out += "." + m.fake("domain", domain, func(n int) string {
-				if n == 1 {
-					return "example.net"
-				}
-				return fmt.Sprintf("example-%d.net", n)
-			})
-		}
+		out += "." + m.MapDomain(domain)
 	}
 	if len(t) < len(s) {
 		out += "."
 	}
 	m.noteReal("host", low, out)
 	return out
+}
+
+// MapDomain replaces a DNS domain with example.net, example-2.net and so on;
+// generic local suffixes stay.
+func (m *Mapper) MapDomain(d string) string {
+	d = strings.ToLower(strings.TrimSuffix(d, "."))
+	if d == "" || keepDomains[d] || strings.HasSuffix(d, ".cluster.local") {
+		return d
+	}
+	return m.fake("domain", d, func(n int) string {
+		if n == 1 {
+			return "example.net"
+		}
+		return fmt.Sprintf("example-%d.net", n)
+	})
 }
 
 func (m *Mapper) addHost(s string) {

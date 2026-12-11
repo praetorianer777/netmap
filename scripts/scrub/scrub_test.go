@@ -24,7 +24,7 @@ var realValues = []string{
 	"aa:bb:cc", "AA BB CC", "170.187.204", "aa:bb:cc:0:", "aabbcc", "02:42:ac:11",
 	"Alpha Router OS", "Beta Switch OS", "second line of the fake", "UAP-Fake-Model",
 	"noc-alpha", "Fake Lab Rack", "Fake Office Closet", "LAN Fake Floor", "Uplink to Fake ISP",
-	"Port to Fake Office", "SERIAL-FAKE",
+	"Port to Fake Office", "SERIAL-FAKE", "fakecorp-alpha", "Alice Fake", "Room 12", "vmbr9",
 	"11111111-2222", "22222222-3333", "99999999-8888", "bbbbbbbb-cccc", "aaaaaaaa-bbbb",
 	"0123456789abcdef0123456789abcdef", "fake-team-zeta", "fake-web-zeta", "env-value-fake-omega",
 	"annotation-value-fake", "managedFields", "annotations",
@@ -118,6 +118,9 @@ func TestScrubKeepsRelationsAndRemovesRealValues(t *testing.T) {
 
 	snmpLine := regexp.MustCompile(`^\.[0-9.]+ = .*$`)
 	for name, text := range got {
+		if strings.HasSuffix(name, "/interfaces") {
+			continue
+		}
 		if strings.HasSuffix(name, ".json") {
 			if !json.Valid([]byte(text)) {
 				t.Errorf("%s is no longer valid JSON", name)
@@ -252,6 +255,28 @@ func TestScrubKeepsRelationsAndRemovesRealValues(t *testing.T) {
 		t.Error("the same interface description maps to different fakes")
 	}
 
+	ifup := got[routerName+"/interfaces"]
+	for _, want := range []string{
+		"auto vmbr0\niface vmbr0 inet static\n",
+		"\thwaddress ether " + eth0MAC + "\n",
+		"\taddress " + eth0IP + "/24\n",
+		"\tgateway " + dig(routes, 0, "gateway").(string) + "\n",
+		"\tbond-slaves eno1 eno2\n", "\tbond-mode 802.3ad\n", "\tbridge-ports bond0\n",
+		"\tbridge-vids 2-4094\n", "\tmtu 9000\n", "iface vmbr0.77 inet static\n",
+		"\taddress " + dig(addr, 3, "addr_info", 0, "local").(string) + "\n\tnetmask 255.255.0.0\n",
+		"\taddress " + dig(addr, 1, "addr_info", 1, "local").(string) + "/64\n",
+		"\tdns-nameservers " + dig(neigh, 0, "dst").(string) + " ",
+		"\tdns-search example.net\n", "\thostname " + routerName + "\n",
+		"\tpost-up ip route add " + dig(routes, 3, "dst").(string) + " via " + dig(neigh, 1, "dst").(string) + "\n",
+	} {
+		if !strings.Contains(ifup, want) {
+			t.Errorf("scrubbed interfaces file lacks %q", want)
+		}
+	}
+	if strings.Contains(ifup, "#") {
+		t.Error("comments kept in the interfaces file")
+	}
+
 	k8sDir := strings.Split(findFile(t, got, "/kubectl-nodes.json", ""), "/")[0]
 	nodes := decode(t, got[k8sDir+"/kubectl-nodes.json"])
 	pods := decode(t, got[k8sDir+"/kubectl-pods.json"])
@@ -288,6 +313,8 @@ func TestScrubKeepsRelationsAndRemovesRealValues(t *testing.T) {
 		{"bearer", "pod.json:7:", "fakeBearerValue12345"},
 		{"env-password", "pod.json:9:", "fake-password-value"},
 		{"wireguard", "wg.json:1:", "fakePrivateKeyValue"},
+		{"wpa", "interfaces:3:", "fake-wpa-psk-value"},
+		{"hook-password", "interfaces:4:", "fake-hook-password-value"},
 	} {
 		dst := filepath.Join(t.TempDir(), "out")
 		var rep bytes.Buffer

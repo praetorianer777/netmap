@@ -43,6 +43,7 @@ type input struct {
 	rel  string
 	json *jsonFile
 	snmp *snmpFile
+	ifup *ifupFile
 	name string
 	sys  string
 	out  []byte
@@ -85,8 +86,10 @@ func run(inDir, outDir string, report io.Writer) error {
 			if f.snmp, err = parseSNMP(f.rel, data); err != nil {
 				return err
 			}
+		case isIfupdown(data):
+			f.ifup = parseIfupdown(data)
 		default:
-			return fmt.Errorf("%s: neither JSON nor snmpwalk -On output; refusing to copy it unscrubbed", f.rel)
+			return fmt.Errorf("%s: neither JSON, snmpwalk -On output nor ifupdown interfaces; refusing to copy it unscrubbed", f.rel)
 		}
 		files = append(files, f)
 		return nil
@@ -106,6 +109,10 @@ func run(inDir, outDir string, report io.Writer) error {
 					return err
 				}
 			}
+		} else if f.ifup != nil {
+			if err := m.collectIfupdown(f.rel, f.ifup); err != nil {
+				return err
+			}
 		} else {
 			if err := m.collectSNMP(f.rel, f.snmp); err != nil {
 				return err
@@ -124,6 +131,8 @@ func run(inDir, outDir string, report io.Writer) error {
 				m.scrubJSON(v, nil)
 			}
 			f.out = f.json.encode()
+		} else if f.ifup != nil {
+			f.out = m.scrubIfupdown(f.ifup)
 		} else {
 			m.scrubSNMP(f.snmp)
 			f.out = f.snmp.encode()
