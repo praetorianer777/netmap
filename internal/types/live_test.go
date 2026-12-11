@@ -135,7 +135,8 @@ func TestTypesReloadedOnChange(t *testing.T) {
 	writeAtomic(t, filepath.Join(dir, "optical", "dwdm-shelf.yaml"), typeFile("dwdm-shelf", "node"))
 	wantReload(t, events, Change{Added: []string{"dwdm-shelf"}})
 	wantTypes(t, l, []string{"sdwan-edge", "dwdm-shelf", "router"}, nil)
-	if err := g.AddNode(graph.Node{ID: "s1", Type: "dwdm-shelf", Layer: graph.L3}); err != nil {
+	if err := g.AddNode(graph.Node{ID: "s1", Type: "dwdm-shelf", Layer: graph.L3},
+		graph.AttrValue{Name: "id", State: graph.Intended, Value: "s1", Source: "user:alice"}); err != nil {
 		t.Fatalf("node of the new type in a graph built before the reload: %v", err)
 	}
 
