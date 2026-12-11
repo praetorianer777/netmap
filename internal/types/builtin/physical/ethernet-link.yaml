@@ -22,3 +22,8 @@ types:
       - name: medium
         description: Cable or optic, such as copper, 10GBASE-LR or DAC.
     identity: [a-device, a-interface, b-device, b-interface]
+    # The same cable seen from the device at the other end has the a- and
+    # b- values swapped; ends pairs them so both views merge into one link.
+    ends:
+      a: [a-device, a-interface]
+      b: [b-device, b-interface]
