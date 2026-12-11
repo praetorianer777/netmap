@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/praetorianer777/netmap/internal/auth"
+	"github.com/praetorianer777/netmap/internal/req"
 	"github.com/praetorianer777/netmap/internal/store"
 )
 
@@ -29,13 +32,81 @@ func TestUserAdd(t *testing.T) {
 	if _, _, err := a.SignIn("alice", []byte("correct horse battery"), "test"); err != nil {
 		t.Errorf("alice cannot sign in with the password read from stdin: %v", err)
 	}
-	for _, args := range [][]string{nil, {"remove", "alice"}, {"add"}, {"add", "carol", "dave"}} {
+	for _, args := range [][]string{nil, {"rename", "alice"}, {"add"}, {"add", "carol", "dave"}, {"remove"}, {"password"}, {"list", "alice"}} {
 		if err := runUser(args, strings.NewReader("correct horse battery\n"), io.Discard); err == nil {
 			t.Errorf("runUser(%q) succeeded", args)
 		}
 	}
 	if err := runUser([]string{"add", "carol", "--data-dir", dir}, strings.NewReader("short\n"), io.Discard); err == nil {
 		t.Error("runUser accepted a short password")
+	}
+}
+
+func TestUserCommandsEndSessions(t *testing.T) {
+	req.Verifies(t, "NETMAP-R113")
+	dir := t.TempDir()
+	for _, name := range []string{"alice", "bob", "carol"} {
+		if err := runUser([]string{"add", "--data-dir", dir, name}, strings.NewReader("correct horse battery\n"), io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := auth.New(dir)
+	sessions := map[string]string{}
+	for _, name := range []string{"alice", "bob", "carol"} {
+		token, _, err := a.SignIn(name, []byte("correct horse battery"), "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions[name] = token
+	}
+
+	if err := runUser([]string{"remove", "--data-dir", dir, "alice"}, nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if err := runUser([]string{"password", "--data-dir", dir, "bob"}, strings.NewReader("staple battery horse\n"), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.Session(sessions["alice"]); ok {
+		t.Error("alice's session still works after she was removed")
+	}
+	if _, ok := a.Session(sessions["bob"]); ok {
+		t.Error("bob's session still works after his password changed")
+	}
+	if name, ok := a.Session(sessions["carol"]); !ok || name != "carol" {
+		t.Errorf("carol's session = %q, %v; want it untouched", name, ok)
+	}
+	if _, _, err := a.SignIn("alice", []byte("correct horse battery"), "test"); err == nil {
+		t.Error("alice can still sign in after she was removed")
+	}
+	if _, _, err := a.SignIn("bob", []byte("correct horse battery"), "test"); err == nil {
+		t.Error("bob can still sign in with his old password")
+	}
+	if _, _, err := a.SignIn("bob", []byte("staple battery horse"), "test"); err != nil {
+		t.Errorf("bob cannot sign in with his new password: %v", err)
+	}
+
+	var listed bytes.Buffer
+	old := stdout
+	stdout = &listed
+	t.Cleanup(func() { stdout = old })
+	if err := runUser([]string{"list", "--data-dir", dir}, nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got := listed.String(); got != "bob\ncarol\n" {
+		t.Errorf("user list = %q, want bob and carol", got)
+	}
+
+	if err := runUser([]string{"remove", "--data-dir", dir, "alice"}, nil, io.Discard); !errors.Is(err, auth.ErrNoUser) {
+		t.Errorf("removing alice twice: %v, want ErrNoUser", err)
+	}
+	if err := runUser([]string{"password", "--data-dir", dir, "dave"}, strings.NewReader("correct horse battery\n"), io.Discard); !errors.Is(err, auth.ErrNoUser) {
+		t.Errorf("new password for an unknown user: %v, want ErrNoUser", err)
+	}
+	if err := runUser([]string{"password", "--data-dir", dir, "carol"}, strings.NewReader("short\n"), io.Discard); !errors.Is(err, auth.ErrBadPassword) {
+		t.Errorf("short new password: %v, want ErrBadPassword", err)
+	}
+	if _, ok := a.Session(sessions["carol"]); !ok {
+		t.Error("a refused password change ended carol's session")
 	}
 }
 

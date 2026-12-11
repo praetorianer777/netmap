@@ -65,6 +65,18 @@ only, with their passwords hashed; a user added while netmap runs can sign
 in at once. The web interface then shows a sign-in form, and a session
 lasts 12 hours or until netmap restarts.
 
+Manage the users with the same command:
+
+```sh
+netmap user list     --data-dir /var/lib/netmap
+netmap user password --data-dir /var/lib/netmap alice
+netmap user remove   --data-dir /var/lib/netmap alice
+```
+
+`password` reads the new password like `add` does. Removing a user or
+changing a password takes effect while netmap runs: that user's sessions
+end with their next request.
+
 Without a certificate netmap serves plain HTTP, so on the network the
 password and the session cookie travel unencrypted. Give it a certificate
 and its key, both PEM files, to serve HTTPS only:
