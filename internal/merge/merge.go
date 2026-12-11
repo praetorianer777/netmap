@@ -10,6 +10,7 @@
 package merge
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
@@ -54,6 +55,12 @@ type Plan struct {
 	// IDs maps each fragment ID to the graph ID its element merges into or
 	// is added as.
 	IDs map[graph.ID]graph.ID
+	// Source names where the fragment came from, such as
+	// "importer:netplan". Compute leaves it empty; Pending sets it from the
+	// source the import was staged with. Apply records it as the source of
+	// the nodes, links and rides-over relations it adds, except for a node
+	// or link whose own Source is set.
+	Source string
 }
 
 // NodeChange is a node that merging adds or changes.
@@ -673,17 +680,21 @@ func Apply(g *graph.Graph, p Plan) error {
 		}
 	}
 	for _, n := range p.Nodes {
-		if err := apply(g, n.New, n.Node.ID, n.Attrs, func() error { return g.AddNode(n.Node, n.Attrs...) }); err != nil {
+		node := n.Node
+		node.Source = cmp.Or(node.Source, p.Source)
+		if err := apply(g, n.New, n.Node.ID, n.Attrs, func() error { return g.AddNode(node, n.Attrs...) }); err != nil {
 			return fmt.Errorf("apply node %q (fragment %q): %w", n.Node.ID, n.From, err)
 		}
 	}
 	for _, l := range p.Links {
-		if err := apply(g, l.New, l.Link.ID, l.Attrs, func() error { return g.AddLink(l.Link, l.Attrs...) }); err != nil {
+		link := l.Link
+		link.Source = cmp.Or(link.Source, p.Source)
+		if err := apply(g, l.New, l.Link.ID, l.Attrs, func() error { return g.AddLink(link, l.Attrs...) }); err != nil {
 			return fmt.Errorf("apply link %q (fragment %q): %w", l.Link.ID, l.From, err)
 		}
 	}
 	for _, r := range p.RidesOver {
-		if err := g.AddRidesOver(r.Upper, r.Lower); err != nil {
+		if err := g.AddRidesOver(r.Upper, r.Lower, p.Source); err != nil {
 			return fmt.Errorf("apply rides-over: %w", err)
 		}
 	}
