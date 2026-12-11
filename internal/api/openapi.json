@@ -2617,7 +2617,7 @@
               "failed",
               "cancelled"
             ],
-            "description": "running until the walk ends; done when its result is staged as the pending import named by import; failed when it found nothing or could not finish, explained by error; cancelled when it was cancelled. Only done stages an import."
+            "description": "running until the walk ends; done when its result is staged as the pending import named by import; failed when it found nothing or could not finish; cancelled when it was cancelled. reason and error say why a failed or cancelled run staged nothing. Only done stages an import."
           },
           "seeds": {
             "type": "array",
@@ -2663,9 +2663,18 @@
             "type": "string",
             "description": "ID of the pending import the run staged, under /imports; present only when state is done."
           },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "cancelled",
+              "nothing-found",
+              "failed"
+            ],
+            "description": "Why the run staged nothing; present only when state is failed or cancelled. cancelled: it was cancelled before it finished; nothing-found: it finished without finding a device, interface or link; failed: it could not finish or its result could not be staged. A run that does not finish stages none of what it found so far."
+          },
           "error": {
             "type": "string",
-            "description": "Why the run failed; present only when state is failed."
+            "description": "Why the run staged nothing, in words; present only when state is failed or cancelled. The devices that could not be polled are listed in errors."
           }
         },
         "required": [
