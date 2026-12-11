@@ -427,6 +427,11 @@ const (
 	codeHostNotTaken = "host_not_taken"
 )
 
+// codePreviewOutdated marks a 409 from confirming an import whose preview
+// no longer matches what it would change, so that a client can tell the
+// user to review a fresh preview.
+const codePreviewOutdated = "preview_outdated"
+
 func hostErrorCode(err error) (string, bool) {
 	switch {
 	case errors.Is(err, importer.ErrHostNeeded):
@@ -603,7 +608,7 @@ func (s *Server) confirmImport(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, merge.ErrUnknownImport):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, merge.ErrPreviewOutdated):
-		writeError(w, http.StatusConflict, err.Error()+"; post the input again for a fresh preview")
+		writeJSON(w, http.StatusConflict, errorJSON{Error: err.Error() + "; post the input again for a fresh preview", Code: codePreviewOutdated})
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}

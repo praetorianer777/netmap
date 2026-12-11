@@ -1008,7 +1008,7 @@
             }
           },
           "409": {
-            "description": "The graph or the types changed since the preview, so nothing was applied and the import is no longer pending. Post the input again for a fresh preview.",
+            "description": "The graph or the types changed since the preview, so nothing was applied and the import is no longer pending. The code is preview_outdated. Post the input again for a fresh preview.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1319,7 +1319,8 @@
             "enum": [
               "host_needed",
               "host_mismatch",
-              "host_not_taken"
+              "host_not_taken",
+              "preview_outdated"
             ],
             "description": "Names the error for a program to act on. Absent for most errors."
           }
