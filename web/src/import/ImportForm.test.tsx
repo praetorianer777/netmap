@@ -1,5 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import type { Preview } from "../api";
 import { verifies } from "../test/req";
 import { ImportForm } from "./ImportForm";
 
@@ -9,10 +16,34 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+const twoHosts: Preview = {
+	nodes: [
+		{
+			action: "add",
+			id: "host:web01",
+			from: "web01",
+			type: "host",
+			layer: "l3",
+			values: [],
+		},
+		{
+			action: "add",
+			id: "interface:web01/eth0",
+			from: "eth0",
+			type: "interface",
+			layer: "l2",
+			values: [],
+		},
+	],
+	links: [],
+	ridesOver: [],
+};
+
 /** Answers like the API: a netplan input without host gets 422 host_needed. */
-function fakeServer() {
+function fakeServer(preview: Preview = twoHosts) {
 	const posts: FormData[] = [];
 	const confirmed: string[] = [];
+	const discarded: string[] = [];
 	const fetchMock = vi.fn(
 		async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
@@ -34,7 +65,7 @@ function fakeServer() {
 						id: "imp-1",
 						importer: "netplan",
 						source: "importer:netplan",
-						preview: { nodes: [{}, {}], links: [], ridesOver: [] },
+						preview,
 					}),
 					{ status: 201, headers: { "Content-Type": "application/json" } },
 				);
@@ -43,13 +74,17 @@ function fakeServer() {
 				confirmed.push("imp-1");
 				return new Response(null, { status: 204 });
 			}
+			if (init?.method === "DELETE" && url === "/api/v1/imports/imp-1") {
+				discarded.push("imp-1");
+				return new Response(null, { status: 204 });
+			}
 			return new Response(JSON.stringify({ error: "no such route" }), {
 				status: 404,
 			});
 		},
 	);
 	vi.stubGlobal("fetch", fetchMock);
-	return { posts, confirmed };
+	return { posts, confirmed, discarded };
 }
 
 test("asks for the host's name when the input names none and imports with it", async (ctx) => {
@@ -109,4 +144,210 @@ test("shows other API errors without asking for a host", async () => {
 	fireEvent.click(screen.getByRole("button", { name: "Import" }));
 	expect(await screen.findByRole("alert")).toHaveTextContent("invalid netplan");
 	expect(screen.queryByLabelText("Host name")).not.toBeInTheDocument();
+});
+
+const everyKindOfChange: Preview = {
+	nodes: [
+		{
+			action: "add",
+			id: "host:web01",
+			from: "web01",
+			type: "host",
+			layer: "l3",
+			values: [
+				{
+					action: "add",
+					name: "hostname",
+					state: "observed",
+					new: { value: "web01", source: "importer:netplan" },
+				},
+			],
+		},
+		{
+			action: "change",
+			id: "interface:web01/eth0",
+			from: "eth0",
+			type: "interface",
+			layer: "l2",
+			values: [
+				{
+					action: "change",
+					name: "mtu",
+					state: "intended",
+					old: { value: "1500", source: "importer:iproute2" },
+					new: { value: "9000", source: "importer:netplan" },
+				},
+				{
+					action: "change-source",
+					name: "mac",
+					state: "observed",
+					old: { value: "52:54:00:12:34:56", source: "importer:lldpd" },
+					new: { value: "52:54:00:12:34:56", source: "importer:netplan" },
+				},
+				{
+					action: "remove",
+					name: "description",
+					state: "intended",
+					old: { value: "uplink", source: "person:alice" },
+				},
+			],
+		},
+		{
+			action: "remove",
+			id: "interface:web01/eth9",
+			from: "eth9",
+			type: "interface",
+			layer: "l2",
+			values: [],
+		},
+	],
+	links: [
+		{
+			action: "add",
+			id: "ip-link:web01/eth0",
+			from: "eth0-ip",
+			type: "ip-link",
+			layer: "l3",
+			a: "host:web01",
+			b: "interface:web01/eth0",
+			values: [
+				{
+					action: "add",
+					name: "address",
+					state: "intended",
+					new: { value: "10.0.0.5/24", source: "importer:netplan" },
+				},
+			],
+		},
+	],
+	ridesOver: [
+		{
+			action: "add",
+			upper: "ip-link:web01/eth0",
+			lower: "interface:web01/eth0",
+		},
+	],
+};
+
+test("the import preview lists every change before confirming", async (ctx) => {
+	verifies(ctx, "NETMAP-R108");
+	const server = fakeServer(everyKindOfChange);
+	const onConfirmed = vi.fn();
+	render(<ImportForm onConfirmed={onConfirmed} />);
+
+	fireEvent.change(screen.getByLabelText("Paste an input"), {
+		target: { value: netplan },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+	const hostField = await screen.findByLabelText("Host name");
+	fireEvent.change(hostField, { target: { value: "web01" } });
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+	const preview = await screen.findByRole("region", {
+		name: "Import preview",
+	});
+	expect(preview).toHaveTextContent("Nothing changes until you confirm");
+
+	const nodes = within(preview).getByRole("list", { name: "Nodes" });
+	const host = within(nodes).getByRole("listitem", {
+		name: "Add host host:web01",
+	});
+	expect(host).toHaveTextContent(
+		"hostname (observed): web01 from importer:netplan",
+	);
+	const eth0 = within(nodes).getByRole("listitem", {
+		name: "Change interface interface:web01/eth0",
+	});
+	const eth0Values = within(eth0).getAllByRole("listitem");
+	expect(eth0Values.map((li) => li.textContent)).toEqual([
+		"Change mtu (intended): 1500 → 9000 from importer:netplan",
+		"Change source mac (observed): 52:54:00:12:34:56, source importer:lldpd → importer:netplan",
+		"Remove description (intended): uplink from person:alice",
+	]);
+	within(nodes).getByRole("listitem", {
+		name: "Remove interface interface:web01/eth9",
+	});
+
+	const links = within(preview).getByRole("list", { name: "Links" });
+	const link = within(links).getByRole("listitem", {
+		name: "Add ip-link ip-link:web01/eth0",
+	});
+	expect(link).toHaveTextContent(
+		"between host:web01 and interface:web01/eth0",
+	);
+	expect(link).toHaveTextContent(
+		"address (intended): 10.0.0.5/24 from importer:netplan",
+	);
+
+	const rides = within(preview).getByRole("list", { name: "Rides over" });
+	within(rides).getByRole("listitem", {
+		name: "Add ip-link:web01/eth0 rides over interface:web01/eth0",
+	});
+
+	expect(server.confirmed).toEqual([]);
+	expect(onConfirmed).not.toHaveBeenCalled();
+
+	fireEvent.click(within(preview).getByRole("button", { name: "Confirm" }));
+	await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce());
+	expect(server.confirmed).toEqual(["imp-1"]);
+	expect(server.discarded).toEqual([]);
+	expect(
+		screen.queryByRole("region", { name: "Import preview" }),
+	).not.toBeInTheDocument();
+});
+
+test("the preview of an uploaded file applies nothing when discarded", async (ctx) => {
+	verifies(ctx, "NETMAP-R108");
+	const server = fakeServer();
+	const onConfirmed = vi.fn();
+	render(<ImportForm onConfirmed={onConfirmed} />);
+
+	const file = new File([netplan], "50-cloud-init.yaml", {
+		type: "application/yaml",
+	});
+	fireEvent.change(screen.getByLabelText("or upload a file"), {
+		target: { files: [file] },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+	fireEvent.change(await screen.findByLabelText("Host name"), {
+		target: { value: "web01" },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+	const preview = await screen.findByRole("region", {
+		name: "Import preview",
+	});
+	expect(server.posts[1]?.get("file")).toBeInstanceOf(File);
+	const nodes = within(preview).getByRole("list", { name: "Nodes" });
+	expect(
+		within(nodes)
+			.getAllByRole("listitem")
+			.map((li) => li.getAttribute("aria-label")),
+	).toEqual(["Add host host:web01", "Add interface interface:web01/eth0"]);
+
+	fireEvent.click(within(preview).getByRole("button", { name: "Discard" }));
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Import preview" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(server.discarded).toEqual(["imp-1"]);
+	expect(server.confirmed).toEqual([]);
+	expect(onConfirmed).not.toHaveBeenCalled();
+});
+
+test("says so when an import would change nothing", async () => {
+	fakeServer({ nodes: [], links: [], ridesOver: [] });
+	render(<ImportForm />);
+	fireEvent.change(screen.getByLabelText("Paste an input"), {
+		target: { value: netplan },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+	fireEvent.change(await screen.findByLabelText("Host name"), {
+		target: { value: "web01" },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+	expect(
+		await screen.findByText("This import changes nothing in the map."),
+	).toBeInTheDocument();
 });
