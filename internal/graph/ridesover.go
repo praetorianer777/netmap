@@ -28,7 +28,7 @@ func (g *Graph) AddRidesOver(upper, lower ID) error {
 	if _, ok := g.over[upper][lower]; ok {
 		return nil
 	}
-	g.commit(change{kind: rideAdded, at: g.now(), upper: upper, lower: lower})
+	g.commit(change{kind: rideAdded, at: g.changeTime(), upper: upper, lower: lower})
 	return nil
 }
 
