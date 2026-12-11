@@ -9,6 +9,10 @@ import (
 	"github.com/praetorianer777/netmap/internal/graph"
 )
 
+func identity(name, value string) graph.AttrValue {
+	return graph.AttrValue{Name: name, State: graph.Intended, Value: value, Source: "user:alice"}
+}
+
 func TestRegistryRestrictsGraph(t *testing.T) {
 	r, err := Load(fstest.MapFS{"x.yaml": {Data: []byte("types:" + nodeRouter + linkUplink)}})
 	if err != nil {
@@ -19,11 +23,11 @@ func TestRegistryRestrictsGraph(t *testing.T) {
 		{ID: "r1", Type: "router", Layer: graph.L3},
 		{ID: "r2", Type: "router", Layer: graph.L3},
 	} {
-		if err := g.AddNode(n); err != nil {
+		if err := g.AddNode(n, identity("hostname", string(n.ID))); err != nil {
 			t.Fatalf("node %q: %v", n.ID, err)
 		}
 	}
-	if err := g.AddLink(graph.Link{ID: "u1", Type: "uplink", Layer: graph.L3, A: "r1", B: "r2"}); err != nil {
+	if err := g.AddLink(graph.Link{ID: "u1", Type: "uplink", Layer: graph.L3, A: "r1", B: "r2"}, identity("circuit-id", "c1")); err != nil {
 		t.Fatalf("link of a defined type: %v", err)
 	}
 	if err := g.AddNode(graph.Node{ID: "f1", Type: "firewall", Layer: graph.L3}); !errors.Is(err, graph.ErrUndefinedType) {
@@ -89,11 +93,11 @@ types:
 		{ID: "r1", Type: "router", Layer: graph.L3},
 		{ID: "r2", Type: "router", Layer: graph.L3},
 	} {
-		if err := g.AddNode(n); err != nil {
+		if err := g.AddNode(n, identity("hostname", string(n.ID))); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := g.AddLink(graph.Link{ID: "u1", Type: "uplink", Layer: graph.L3, A: "r1", B: "r2"}); err != nil {
+	if err := g.AddLink(graph.Link{ID: "u1", Type: "uplink", Layer: graph.L3, A: "r1", B: "r2"}, identity("circuit-id", "c1")); err != nil {
 		t.Fatal(err)
 	}
 	if err := g.SetAttr("r1", graph.Intended, "loopback", "192.0.2.1", "user:alice"); err != nil {
@@ -129,8 +133,8 @@ types:
   - name: patch
     kind: link
     layer: l3
-    identity: [label]
-    attributes: [{name: label}]
+    identity: [[label], [port]]
+    attributes: [{name: label}, {name: port}]
 `)}})
 	if err != nil {
 		t.Fatal(err)

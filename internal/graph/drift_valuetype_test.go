@@ -33,6 +33,10 @@ types:
       - {name: peer, type: ip-address}
 `
 
+func identity(name, value string) graph.AttrValue {
+	return graph.AttrValue{Name: name, State: graph.Intended, Value: value, Source: "importer:netplan"}
+}
+
 func TestDriftComparesByValueType(t *testing.T) {
 	req.Verifies(t, "NETMAP-R67")
 
@@ -88,13 +92,13 @@ func TestDriftComparesByValueType(t *testing.T) {
 		name := tc.id + "." + tc.attr + " " + tc.intended + " vs " + tc.observed
 		t.Run(name, func(t *testing.T) {
 			g := graph.New(reg)
-			if err := g.AddNode(graph.Node{ID: "r1", Type: "router", Layer: graph.L3}); err != nil {
+			if err := g.AddNode(graph.Node{ID: "r1", Type: "router", Layer: graph.L3}, identity("hostname", "r1")); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.AddNode(graph.Node{ID: "r2", Type: "router", Layer: graph.L3}); err != nil {
+			if err := g.AddNode(graph.Node{ID: "r2", Type: "router", Layer: graph.L3}, identity("hostname", "r2")); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.AddLink(graph.Link{ID: "c1", Type: "cable", Layer: graph.Physical, A: "r1", B: "r2"}); err != nil {
+			if err := g.AddLink(graph.Link{ID: "c1", Type: "cable", Layer: graph.Physical, A: "r1", B: "r2"}, identity("circuit-id", "c1")); err != nil {
 				t.Fatal(err)
 			}
 			if err := g.SetAttr(graph.ID(tc.id), graph.Intended, tc.attr, tc.intended, "user:alice"); err != nil {
