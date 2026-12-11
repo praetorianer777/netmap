@@ -107,8 +107,9 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// sessionCookie is Secure only when the request came over TLS: netmap
-// serves plain HTTP itself, and a Secure cookie would never come back.
+// sessionCookie is Secure when the request came over TLS, as it always
+// does when netmap serves HTTPS; over plain HTTP a Secure cookie would
+// never come back.
 func sessionCookie(r *http.Request, token string, expires time.Time) *http.Cookie {
 	c := &http.Cookie{
 		Name:     SessionCookie,
