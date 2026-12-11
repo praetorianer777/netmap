@@ -16,7 +16,7 @@ into one graph.
 |---|---|---|
 | `host-01.snmpwalk`, `host-05.snmpwalk` … `host-10.snmpwalk` | `snmpwalk -On` output (numeric OIDs) of the network devices | waiting: no importer reads recorded SNMP walks yet |
 | `host-02/` … `host-04/` | captures of the three Proxmox hosts | |
-| `host-NN/interfaces` | ifupdown `/etc/network/interfaces` | waiting: Draft NETMAP-R131 |
+| `host-NN/interfaces` | ifupdown `/etc/network/interfaces` | ifupdown |
 | `host-NN/ip-link.json` | `ip -j link` | iproute2 |
 | `host-NN/ip-addr.json` | `ip -j addr` | iproute2 |
 | `host-NN/ip-neigh.json` | `ip -j neigh` | none: neighbour tables are not imported |
@@ -44,7 +44,7 @@ The captures import without error, but the graph shows four problems:
   descriptions, so the switch ports are named "description 1",
   "description 2" and so on.
 - `ip-link.json` and `ip-addr.json` were captured without `-d`, so the
-  iproute2 importer gives `bond0` and `vmbr0` no kind. They are still
-  recognisable by how they ride over their members.
+  iproute2 importer gives `bond0` and `vmbr0` no observed kind. The
+  `interfaces` files give them their intended kind.
 - `host-11/bpftool-net.json` lists no attached programs, so it imports
   without adding anything.
