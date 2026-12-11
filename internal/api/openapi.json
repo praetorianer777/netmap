@@ -1829,6 +1829,13 @@
           },
           "preview": {
             "$ref": "#/components/schemas/Preview"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the importer read but could not take in, such as a file the input refers to, each naming its place in the input. Left out when there is none."
           }
         },
         "required": [

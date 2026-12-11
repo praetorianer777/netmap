@@ -11,6 +11,7 @@ import (
 	"github.com/praetorianer777/netmap/internal/graph"
 	"github.com/praetorianer777/netmap/internal/importer"
 	_ "github.com/praetorianer777/netmap/internal/importer/bpftool"
+	_ "github.com/praetorianer777/netmap/internal/importer/ifupdown"
 	_ "github.com/praetorianer777/netmap/internal/importer/iproute2"
 	_ "github.com/praetorianer777/netmap/internal/importer/lldpd"
 	_ "github.com/praetorianer777/netmap/internal/importer/netplan"
@@ -25,9 +26,9 @@ const lab1 = "../../testdata/captures/lab1"
 // README names the importer each one waits for.
 var lab1Waiting = []string{
 	"host-01.snmpwalk",
-	"host-02/interfaces", "host-02/ip-neigh.json", "host-02/ip-route.json",
-	"host-03/interfaces", "host-03/ip-neigh.json", "host-03/ip-route.json",
-	"host-04/interfaces", "host-04/ip-neigh.json", "host-04/ip-route.json",
+	"host-02/ip-neigh.json", "host-02/ip-route.json",
+	"host-03/ip-neigh.json", "host-03/ip-route.json",
+	"host-04/ip-neigh.json", "host-04/ip-route.json",
 	"host-05.snmpwalk", "host-06.snmpwalk", "host-07.snmpwalk",
 	"host-08.snmpwalk", "host-09.snmpwalk", "host-10.snmpwalk",
 	"host-11/bpftool-prog.json", "host-11/ip-neigh.json",
@@ -145,13 +146,15 @@ func TestRealCapturesImport(t *testing.T) {
 				want = "lldpd"
 			case "bpftool-net.json":
 				want = "bpftool"
+			case "interfaces":
+				want = "ifupdown"
 			}
 			if name != want {
 				t.Errorf("%s went to importer %s; want %s", rel, name, want)
 			}
 		}
-		if len(used) != 13 {
-			t.Errorf("%d captures imported; want 13: %v", len(used), used)
+		if len(used) != 16 {
+			t.Errorf("%d captures imported; want 16: %v", len(used), used)
 		}
 	})
 
