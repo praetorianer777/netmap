@@ -7,6 +7,7 @@ import {
 	type StagedImport,
 	stageImport,
 } from "./imports";
+import { ImportPreview } from "./ImportPreview";
 
 interface Props {
 	/** Called after a staged import was confirmed and the graph changed. */
@@ -14,8 +15,9 @@ interface Props {
 }
 
 /**
- * Takes pasted text or an uploaded file, stages it as a pending import and
- * lets the user confirm or discard it. When the API answers that the input
+ * Takes pasted text or an uploaded file, stages it as a pending import,
+ * lists every change its preview holds and lets the user confirm or discard
+ * it; the graph changes only on Confirm. When the API answers that the input
  * does not name its host, the form asks for the host's name and posts the
  * input again with it.
  */
@@ -110,8 +112,10 @@ export function ImportForm({ onConfirmed }: Props) {
 				<p>
 					Read by {staged.importer} from {staged.source}: {nodes.length} node
 					{nodes.length === 1 ? "" : "s"} and {links.length} link
-					{links.length === 1 ? "" : "s"} to add or change.
+					{links.length === 1 ? "" : "s"} to add, change or remove. Nothing
+					changes until you confirm.
 				</p>
+				<ImportPreview preview={staged.preview} />
 				{error && (
 					<p role="alert" className="text-red-700">
 						{error}
