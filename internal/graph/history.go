@@ -25,8 +25,8 @@ const (
 // kind are set: node or link with their initial attrs, upper and lower, id,
 // key and value, location, id and place, or id and typeName. Rides-over,
 // placement and type changes also set source, the others carry theirs in
-// node, link, location or value. A removal sets only what names its
-// subject: id for a node or link, upper and lower, or id and key.
+// node, link, location or value. A removal sets what names its subject,
+// id for a node or link, upper and lower, or id and key, and source.
 type change struct {
 	kind         changeKind
 	at           time.Time

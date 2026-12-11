@@ -55,7 +55,9 @@ func TestRequestsWithoutSignInAreRefused(t *testing.T) {
 				path = strings.Replace(path, "{id}", id, 1)
 			}
 		}
-		path = strings.ReplaceAll(path, "{id}", "x")
+		for _, wildcard := range []string{"{id}", "{lower}", "{state}", "{name}"} {
+			path = strings.ReplaceAll(path, wildcard, "x")
+		}
 		r := httptest.NewRequest(rt.method, Prefix+path, strings.NewReader(input))
 		if cookie != nil {
 			r.AddCookie(cookie)

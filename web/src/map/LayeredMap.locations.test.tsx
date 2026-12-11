@@ -64,6 +64,7 @@ test("creating a location and placing a node shows them on the map", async (ctx)
 			if (method === "PUT" && url === "/api/v1/nodes/a1/location") {
 				return json({ ...node("a1"), location: "frankfurt-1" });
 			}
+			if (url === "/api/v1/nodes/a1") return json(node("a1"));
 			if (url.endsWith("/locations")) return json({ locations });
 			if (url.endsWith("/positions")) return json({ positions: {} });
 			return json(graph);

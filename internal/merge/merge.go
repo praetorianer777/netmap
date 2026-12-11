@@ -773,17 +773,17 @@ func Apply(g *graph.Graph, p Plan) error {
 		}
 	}
 	for _, r := range p.RemoveRidesOver {
-		if err := g.RemoveRidesOver(r.Upper, r.Lower); err != nil {
+		if err := g.RemoveRidesOver(r.Upper, r.Lower, p.Source); err != nil {
 			return fmt.Errorf("apply removal: %w", err)
 		}
 	}
 	for _, id := range p.RemoveLinks {
-		if err := g.RemoveLink(id); err != nil {
+		if err := g.RemoveLink(id, p.Source); err != nil {
 			return fmt.Errorf("apply removal: %w", err)
 		}
 	}
 	for _, id := range p.RemoveNodes {
-		if err := g.RemoveNode(id); err != nil {
+		if err := g.RemoveNode(id, p.Source); err != nil {
 			return fmt.Errorf("apply removal: %w", err)
 		}
 	}

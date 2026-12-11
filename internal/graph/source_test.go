@@ -181,7 +181,7 @@ func TestEveryElementRecordsItsSource(t *testing.T) {
 
 	t.Run("a relation or placement added again after its removal records the new source", func(t *testing.T) {
 		g := g.At(t2)
-		if err := g.RemoveRidesOver("tunnel", "cable1"); err != nil {
+		if err := g.RemoveRidesOver("tunnel", "cable1", ""); err != nil {
 			t.Fatal(err)
 		}
 		if src, ok := g.RidesOverSource("tunnel", "cable1"); ok {
@@ -196,7 +196,7 @@ func TestEveryElementRecordsItsSource(t *testing.T) {
 		if err := g.Place("sw3", "eu", "user:alice"); err != nil {
 			t.Fatal(err)
 		}
-		if err := g.RemoveNode("sw3"); err != nil {
+		if err := g.RemoveNode("sw3", ""); err != nil {
 			t.Fatal(err)
 		}
 		if src, ok := g.PlacementSource("sw3"); ok {

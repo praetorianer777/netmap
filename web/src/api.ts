@@ -343,3 +343,64 @@ export async function fetchTypes(signal?: AbortSignal): Promise<{ nodeTypes: Typ
 export function setElementType(kind: 'node' | 'link', id: string, type: string): Promise<GraphNode> {
   return send<GraphNode>('PUT', `/api/v1/${kind}s/${encodeURIComponent(id)}/type`, { type });
 }
+
+export type ElementKind = 'node' | 'link';
+
+/** What still depends on an element whose removal netmap refused. */
+export interface Dependents {
+  /** Links that end at the node. */
+  links: string[];
+  /** Rides-over relations the element takes part in. */
+  ridesOver: { upper: string; lower: string }[];
+}
+
+/** A removal refused because other links or relations still depend on the element. */
+export class RemovalRefused extends Error {
+  constructor(
+    message: string,
+    readonly dependents: Dependents,
+  ) {
+    super(message);
+    this.name = 'RemovalRefused';
+  }
+}
+
+function elementPath(kind: ElementKind, id: string): string {
+  return `/api/v1/${kind}s/${encodeURIComponent(id)}`;
+}
+
+export function fetchElement(kind: ElementKind, id: string, signal?: AbortSignal): Promise<GraphNode | GraphLink> {
+  return get<GraphNode | GraphLink>(elementPath(kind, id), signal);
+}
+
+async function remove<T>(path: string): Promise<T | undefined> {
+  const res = await fetch(path, { method: 'DELETE', headers: { Accept: 'application/json' } });
+  if (res.status === 409) {
+    const body = (await res.clone().json().catch(() => undefined)) as
+      | { error?: string; code?: string; dependents?: Dependents }
+      | undefined;
+    if (body?.code === 'in_use' && body.dependents !== undefined) {
+      throw new RemovalRefused(body.error ?? 'other elements depend on it', body.dependents);
+    }
+  }
+  if (!res.ok) throw await failure('DELETE', path, res);
+  return res.status === 204 ? undefined : ((await res.json()) as T);
+}
+
+/**
+ * Removes the node or link; throws a RemovalRefused naming the links and
+ * relations that still depend on it.
+ */
+export async function removeElement(kind: ElementKind, id: string): Promise<void> {
+  await remove<void>(elementPath(kind, id));
+}
+
+/** Removes the relation that the element rides over lower; returns the element as it is now. */
+export async function removeRidesOver(kind: ElementKind, id: string, lower: string): Promise<GraphNode> {
+  return (await remove<GraphNode>(`${elementPath(kind, id)}/rides-over/${encodeURIComponent(lower)}`))!;
+}
+
+/** Removes the element's intended or observed value of an attribute; returns the element as it is now. */
+export async function removeValue(kind: ElementKind, id: string, state: State, name: string): Promise<GraphNode> {
+  return (await remove<GraphNode>(`${elementPath(kind, id)}/attrs/${state}/${encodeURIComponent(name)}`))!;
+}
