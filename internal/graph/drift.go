@@ -6,7 +6,9 @@ import (
 )
 
 // Drift is an attribute whose intended value differs from its observed
-// value.
+// value, or whose observed value is malformed (see Graph.Malformed).
+// Intended is the zero Value, with an empty Source, when a malformed
+// observed value has no intended value beside it.
 type Drift struct {
 	ID       ID
 	Name     string
@@ -35,9 +37,10 @@ func (q DriftQuery) keeps(id ID, layer Layer, name string) bool {
 
 // Drift returns every attribute of every node and link that has both an
 // intended and an observed value that do not denote the same value of the
-// attribute's value type (see Types.AttrEqual), ordered by element ID and
-// then attribute name. Values of an attribute the type does not declare
-// compare as exact strings.
+// attribute's value type (see Types.AttrEqual), and every attribute whose
+// observed value is malformed, with or without an intended value, ordered
+// by element ID and then attribute name. Values of an attribute the type
+// does not declare compare as exact strings.
 func (g *Graph) Drift() []Drift { return g.DriftOf(DriftQuery{}) }
 
 // DriftOf returns the drift Drift returns that q keeps, in the same order.
@@ -47,12 +50,12 @@ func (g *Graph) DriftOf(q DriftQuery) []Drift {
 	var out []Drift
 	for id, attrs := range g.attrs {
 		layer := g.layerOf(id)
-		for k, want := range attrs {
-			if k.state != Intended || !q.keeps(id, layer, k.name) {
+		for k, got := range attrs {
+			if k.state != Observed || !q.keeps(id, layer, k.name) {
 				continue
 			}
-			got, ok := attrs[attrKey{k.name, Observed}]
-			if ok && !g.sameValue(id, k.name, want.Value, got.Value) {
+			want, ok := attrs[attrKey{k.name, Intended}]
+			if g.malformed(id, k.name, got.Value) != "" || ok && !g.sameValue(id, k.name, want.Value, got.Value) {
 				out = append(out, Drift{ID: id, Name: k.name, Intended: want, Observed: got})
 			}
 		}
