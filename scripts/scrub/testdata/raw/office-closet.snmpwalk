@@ -1,5 +1,5 @@
 .1.3.6.1.2.1.1.1.0 = STRING: Linux UAP-Fake-Model 9.9.9
-.1.3.6.1.2.1.1.5.0 = STRING: ap-delta
+.1.3.6.1.2.1.1.5.0 = STRING: ap-delta.home
 .1.3.6.1.2.1.1.6.0 = STRING: Fake Office Closet
 .1.3.6.1.2.1.2.2.1.6.1 = STRING: aa:bb:cc:0:2:1
 .1.3.6.1.2.1.4.20.1.1.192.168.77.30 = IpAddress: 192.168.77.30

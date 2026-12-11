@@ -6,7 +6,7 @@
         "rid": "1",
         "age": "0 day, 01:02:03",
         "chassis": {
-          "switch-beta": {
+          "switch-beta.lan": {
             "id": {
               "type": "mac",
               "value": "aa:bb:cc:00:01:00"

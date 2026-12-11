@@ -25,6 +25,7 @@ var realValues = []string{
 	"Alpha Router OS", "Beta Switch OS", "second line of the fake", "UAP-Fake-Model",
 	"noc-alpha", "Fake Lab Rack", "Fake Office Closet", "LAN Fake Floor", "Uplink to Fake ISP",
 	"Port to Fake Office", "SERIAL-FAKE", "fakecorp-alpha", "Alice Fake", "Room 12", "vmbr9",
+	"ap-delta.home", "kube-gamma.local", "switch-beta.lan", ".home", ".lan", ".local",
 	"11111111-2222", "22222222-3333", "99999999-8888", "bbbbbbbb-cccc", "aaaaaaaa-bbbb",
 	"0123456789abcdef0123456789abcdef", "fake-team-zeta", "fake-web-zeta", "env-value-fake-omega",
 	"annotation-value-fake", "managedFields", "annotations",
@@ -103,6 +104,15 @@ func TestScrubKeepsRelationsAndRemovesRealValues(t *testing.T) {
 	in := readTree(t, "testdata/raw")
 	got := readTree(t, out)
 
+	for name := range got {
+		parts := strings.Split(name, "/")
+		parts[len(parts)-1] = strings.TrimSuffix(parts[len(parts)-1], filepath.Ext(parts[len(parts)-1]))
+		for _, p := range parts {
+			if strings.Contains(p, ".") {
+				t.Errorf("output path %q carries a domain", name)
+			}
+		}
+	}
 	if len(got) != len(in) {
 		t.Fatalf("wrote %d files for %d inputs", len(got), len(in))
 	}
@@ -140,7 +150,11 @@ func TestScrubKeepsRelationsAndRemovesRealValues(t *testing.T) {
 	if _, ok := got[routerName+"/ip-addr.json"]; !ok {
 		t.Errorf("router folder is not named after its sysName %q", routerName)
 	}
-	ap := strings.TrimPrefix(snmpValue(t, got[findFile(t, got, ".snmpwalk", "access point")], ".1.3.6.1.2.1.1.5.0"), "STRING: ")
+	apFQDN := strings.TrimPrefix(snmpValue(t, got[findFile(t, got, ".snmpwalk", "access point")], ".1.3.6.1.2.1.1.5.0"), "STRING: ")
+	ap, apDomain, _ := strings.Cut(apFQDN, ".")
+	if apDomain != "example.net" {
+		t.Errorf("fully qualified sysName became %q, want a fake host in example.net", apFQDN)
+	}
 	if _, ok := got[ap+".snmpwalk"]; !ok {
 		t.Errorf("top-level walk is not named after its sysName %q", ap)
 	}
@@ -238,7 +252,11 @@ func TestScrubKeepsRelationsAndRemovesRealValues(t *testing.T) {
 	}
 	routerLLDP := decode(t, got[routerName+"/lldp.json"])
 	swName := strings.Trim(strings.TrimPrefix(snmpValue(t, swSNMP, ".1.3.6.1.2.1.1.5.0"), "STRING: "), `"`)
-	if onlyKey(dig(routerLLDP, "lldp", "interface", "eth0", "chassis")) != swName || switchDir != swName {
+	neighbour := onlyKey(dig(routerLLDP, "lldp", "interface", "eth0", "chassis"))
+	if !strings.HasPrefix(neighbour, swName+".example") || !strings.HasSuffix(neighbour, ".net") {
+		t.Errorf("fully qualified LLDP neighbour became %q, want %s in a fake domain", neighbour, swName)
+	}
+	if switchDir != swName {
 		t.Error("router's LLDP neighbour name differs from the switch's sysName or folder")
 	}
 	if _, ok := got[swName+".snmpwalk"]; !ok {
@@ -266,7 +284,7 @@ func TestScrubKeepsRelationsAndRemovesRealValues(t *testing.T) {
 		"\taddress " + dig(addr, 3, "addr_info", 0, "local").(string) + "\n\tnetmask 255.255.0.0\n",
 		"\taddress " + dig(addr, 1, "addr_info", 1, "local").(string) + "/64\n",
 		"\tdns-nameservers " + dig(neigh, 0, "dst").(string) + " ",
-		"\tdns-search example.net\n", "\thostname " + routerName + "\n",
+		"\tdns-search example", "\thostname " + routerName + "\n",
 		"\tpost-up ip route add " + dig(routes, 3, "dst").(string) + " via " + dig(neigh, 1, "dst").(string) + "\n",
 	} {
 		if !strings.Contains(ifup, want) {
