@@ -1,0 +1,104 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import type { Graph, GraphNode } from "../api";
+import { verifies } from "../test/req";
+import { LayeredMap } from "./LayeredMap";
+
+const at = "2026-12-01T00:00:00Z";
+
+function el(
+	id: string,
+	type: string,
+	layer: GraphNode["layer"],
+	name: string,
+): GraphNode {
+	return {
+		id,
+		type,
+		layer,
+		ridesOver: [],
+		attrs: [
+			{ name: "name", state: "observed", value: name, source: "test", at },
+		],
+	};
+}
+
+const graph: Graph = {
+	nodes: [
+		el("n1", "device", "physical", "core-1"),
+		el("n2", "device", "physical", "edge-1"),
+		el("n3", "vlan", "l2", "vlan-10"),
+		el("n4", "prefix", "l3", "10.0.0.0/24"),
+	],
+	links: [
+		{ ...el("l1", "cable", "physical", "core-edge"), a: "n1", b: "n2" },
+		{ ...el("l2", "member", "l2", "core-vlan"), a: "n1", b: "n3" },
+		{ ...el("l3", "carries", "l3", "vlan-prefix"), a: "n3", b: "n4" },
+	],
+};
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+function shownNodes(container: HTMLElement): string[] {
+	return [...container.querySelectorAll(".react-flow__node")]
+		.map((n) => n.getAttribute("data-id")!)
+		.sort();
+}
+
+function shownEdges(container: HTMLElement): string[] {
+	return [...container.querySelectorAll(".react-flow__edge")]
+		.map((e) => e.getAttribute("data-id")!)
+		.sort();
+}
+
+test("map shows only the selected layers", async (ctx) => {
+	verifies(ctx, "NETMAP-R32");
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(
+			async () =>
+				new Response(JSON.stringify(graph), {
+					headers: { "Content-Type": "application/json" },
+				}),
+		),
+	);
+
+	const { container } = render(
+		<div style={{ width: 1000, height: 600 }}>
+			<LayeredMap />
+		</div>,
+	);
+
+	for (const layer of ["optical", "physical", "l2", "l3", "overlay", "cloud"]) {
+		expect(screen.getByRole("checkbox", { name: layer })).toBeChecked();
+	}
+	expect(await screen.findByText("core-1")).toBeInTheDocument();
+	await waitFor(() =>
+		expect(shownEdges(container)).toEqual(["l1", "l2", "l3"]),
+	);
+	expect(shownNodes(container)).toEqual(["n1", "n2", "n3", "n4"]);
+
+	fireEvent.click(screen.getByRole("checkbox", { name: "l2" }));
+	fireEvent.click(screen.getByRole("checkbox", { name: "l3" }));
+	await waitFor(() => expect(shownNodes(container)).toEqual(["n1", "n2"]));
+	expect(shownEdges(container)).toEqual(["l1"]);
+	expect(screen.getByText("core-1")).toBeInTheDocument();
+	expect(screen.queryByText("vlan-10")).not.toBeInTheDocument();
+	expect(screen.queryByText("10.0.0.0/24")).not.toBeInTheDocument();
+
+	fireEvent.click(screen.getByRole("checkbox", { name: "physical" }));
+	fireEvent.click(screen.getByRole("checkbox", { name: "l2" }));
+	fireEvent.click(screen.getByRole("checkbox", { name: "l3" }));
+	await waitFor(() => expect(shownNodes(container)).toEqual(["n3", "n4"]));
+	expect(shownEdges(container)).toEqual(["l3"]);
+	expect(screen.queryByText("core-1")).not.toBeInTheDocument();
+	expect(screen.getByText("vlan-10")).toBeInTheDocument();
+
+	fireEvent.click(screen.getByRole("checkbox", { name: "physical" }));
+	await waitFor(() =>
+		expect(shownEdges(container)).toEqual(["l1", "l2", "l3"]),
+	);
+	expect(shownNodes(container)).toEqual(["n1", "n2", "n3", "n4"]);
+});

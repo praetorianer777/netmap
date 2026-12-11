@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Background,
   Controls,
@@ -10,24 +10,32 @@ import {
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { fetchGraph, type Graph } from '../api';
+import { fetchGraph, type Graph, type Layer } from '../api';
 import { ElementNode, layerFill } from './ElementNode';
+import { LAYERS, visibleElements } from './filter';
 import { layout, type ElementNode as ElementNodeType } from './layout';
 import { useUnderlayHighlight } from './useUnderlayHighlight';
 
 const nodeTypes: NodeTypes = { element: ElementNode };
+const allLayers: ReadonlySet<Layer> = new Set(LAYERS);
+const noGraph: Graph = { nodes: [], links: [] };
 
 /**
  * The map of the network: every node and link of the graph, laid out once
  * when it loads. Users pan, zoom and drag nodes; the new positions live only
- * in this view. Selecting a node or link highlights what it rides over.
+ * in this view. Nodes and links off the given layers are hidden, not removed,
+ * so the others keep their place. Selecting a node or link highlights what it
+ * rides over.
  */
-export function TopologyMap() {
+export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer> }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<ElementNodeType>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | Error>('loading');
   const [graph, setGraph] = useState<Graph>();
-  const shown = useUnderlayHighlight(graph, nodes, edges);
+  const visible = useMemo(() => visibleElements(graph ?? noGraph, layers), [graph, layers]);
+  const layeredNodes = useMemo(() => nodes.map((n) => ({ ...n, hidden: !visible.nodes.has(n.id) })), [nodes, visible]);
+  const layeredEdges = useMemo(() => edges.map((e) => ({ ...e, hidden: !visible.links.has(e.id) })), [edges, visible]);
+  const shown = useUnderlayHighlight(graph, layeredNodes, layeredEdges);
 
   useEffect(() => {
     const ctl = new AbortController();
