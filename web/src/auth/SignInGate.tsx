@@ -18,31 +18,43 @@ export interface SignInGateProps {
 /**
  * Asks the server whether signing in is required and shows the sign-in form
  * until there is a session; on the local machine the server requires none
- * and the app shows at once.
+ * and the app shows at once. Only a 401 shows the form: when the question
+ * fails otherwise, the app shows as if no sign-in were required, which
+ * opens nothing because the server still refuses every unsigned request.
  */
 export function SignInGate({ children }: SignInGateProps) {
 	const [session, setSession] = useState<Session | null>();
-	const [error, setError] = useState<string>();
+	const [signOutError, setSignOutError] = useState<string>();
 
 	useEffect(() => {
 		const ctl = new AbortController();
 		fetchSession(ctl.signal)
 			.then(setSession)
-			.catch((err: unknown) => {
-				if (!ctl.signal.aborted) setError(message(err));
+			.catch(() => {
+				if (!ctl.signal.aborted) setSession({ signInRequired: false });
 			});
 		return () => ctl.abort();
 	}, []);
 
 	const leave = () => {
+		setSignOutError(undefined);
 		signOut()
 			.then(() => setSession(null))
-			.catch((err: unknown) => setError(message(err)));
+			.catch((err: unknown) => setSignOutError(`Not signed out: ${message(err)}`));
 	};
 
-	if (session) return <>{children(session, leave)}</>;
+	if (session)
+		return (
+			<>
+				{signOutError && (
+					<p role="alert" className="px-4 py-1 text-sm text-red-700">
+						{signOutError}
+					</p>
+				)}
+				{children(session, leave)}
+			</>
+		);
 	if (session === null) return <SignInForm onSignedIn={setSession} />;
-	if (error) return <p className="p-4 text-sm text-red-700">{error}</p>;
 	return null;
 }
 

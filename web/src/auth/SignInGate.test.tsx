@@ -93,3 +93,13 @@ test("on the local machine the app shows without signing in", async () => {
 	expect(await screen.findByText("map for everyone")).toBeInTheDocument();
 	expect(screen.queryByRole("form", { name: "Sign in" })).not.toBeInTheDocument();
 });
+
+test("when the session question fails otherwise than with 401 the app still shows", async () => {
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async () => new Response("proxy error", { status: 502 })),
+	);
+	render(app());
+	expect(await screen.findByText("map for everyone")).toBeInTheDocument();
+	expect(screen.queryByRole("form", { name: "Sign in" })).not.toBeInTheDocument();
+});
