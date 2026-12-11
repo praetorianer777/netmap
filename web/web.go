@@ -1,9 +1,11 @@
 // Package web holds the netmap web interface, which is embedded into the
 // executable so that netmap ships as a single file.
 //
-// The files under dist are embedded at compile time. Today dist holds a
-// placeholder page; the frontend stories replace its contents with the
-// bundler's output in a build step that runs before go build.
+// The frontend is a Vite app in this folder (see README.md). `npm run build`
+// writes it to dist/app, which is not tracked. dist/placeholder holds a
+// tracked placeholder page, so that go build, go vet and go test work from a
+// clean checkout without node; FS serves dist/app when it was built and the
+// placeholder otherwise.
 package web
 
 import (
@@ -18,7 +20,11 @@ var dist embed.FS
 // FS returns the files of the web interface, rooted at the folder that
 // holds index.html.
 func FS() fs.FS {
-	sub, err := fs.Sub(dist, "dist")
+	root := "dist/app"
+	if _, err := fs.Stat(dist, root+"/index.html"); err != nil {
+		root = "dist/placeholder"
+	}
+	sub, err := fs.Sub(dist, root)
 	if err != nil {
 		panic(err)
 	}
