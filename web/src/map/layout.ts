@@ -30,6 +30,12 @@ export function label(node: Graph['nodes'][number]): string {
   return attr(node, 'name') ?? attr(node, 'hostname') ?? node.id;
 }
 
+/** The graph's links whose two ends are both nodes of the graph. */
+export function drawableLinks(graph: Graph): Graph['links'] {
+  const ids = new Set(graph.nodes.map((n) => n.id));
+  return graph.links.filter((l) => ids.has(l.a) && ids.has(l.b));
+}
+
 /**
  * Above this many nodes ELK's layered algorithm takes seconds to minutes
  * (about 3.5 s for 1,000 nodes, 33 s for 5,000), so larger graphs get the
@@ -44,8 +50,7 @@ export const ELK_MAX_NODES = 500;
  * nor React Flow can draw an edge to a missing node.
  */
 export async function layout(graph: Graph): Promise<{ nodes: ElementNode[]; edges: Edge[] }> {
-  const ids = new Set(graph.nodes.map((n) => n.id));
-  const links = graph.links.filter((l) => ids.has(l.a) && ids.has(l.b));
+  const links = drawableLinks(graph);
   const pos = graph.nodes.length > ELK_MAX_NODES ? bands(graph.nodes, links) : await elkLayout(graph.nodes, links);
 
   return {
