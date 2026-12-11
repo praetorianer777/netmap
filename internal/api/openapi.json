@@ -622,7 +622,7 @@
       "get": {
         "operationId": "getDrift",
         "summary": "Attributes whose intended and observed values differ, optionally narrowed to some elements, layers or attributes.",
-        "description": "Lists every attribute of a node or link that has both an intended and an observed value that do not denote the same value of the attribute's value type, ordered by element id and then attribute name. Each of the parameters element, layer and attr may be given several times. Several values of one parameter widen the list (OR); different parameters narrow it (AND): layer=l2&layer=l3&attr=mtu lists MTU drift of elements on l2 or l3. Without parameters all drift is listed. An element id or attribute name the graph does not hold matches nothing.",
+        "description": "Lists every attribute of a node or link that has both an intended and an observed value that do not denote the same value of the attribute's value type, and every attribute whose observed value is malformed, with or without an intended value, ordered by element id and then attribute name. Each of the parameters element, layer and attr may be given several times. Several values of one parameter widen the list (OR); different parameters narrow it (AND): layer=l2&layer=l3&attr=mtu lists MTU drift of elements on l2 or l3. Without parameters all drift is listed. An element id or attribute name the graph does not hold matches nothing.",
         "parameters": [
           {
             "name": "element",
@@ -1734,6 +1734,10 @@
             "type": "string",
             "format": "date-time",
             "description": "When the graph stored the value."
+          },
+          "malformed": {
+            "type": "string",
+            "description": "Why the value does not match the value type its attribute declares; absent when it matches. Observed values are kept even when malformed; intended values are refused."
           }
         },
         "required": [
@@ -2010,7 +2014,7 @@
       "Drift": {
         "type": "object",
         "additionalProperties": false,
-        "description": "An attribute whose intended value differs from its observed value.",
+        "description": "An attribute whose intended value differs from its observed value, or whose observed value is malformed.",
         "properties": {
           "id": {
             "type": "string",
@@ -2021,7 +2025,8 @@
             "description": "The attribute name."
           },
           "intended": {
-            "$ref": "#/components/schemas/DatedValue"
+            "$ref": "#/components/schemas/DatedValue",
+            "description": "Absent when a malformed observed value has no intended value beside it."
           },
           "observed": {
             "$ref": "#/components/schemas/DatedValue"
@@ -2030,7 +2035,6 @@
         "required": [
           "id",
           "name",
-          "intended",
           "observed"
         ]
       },
@@ -2049,6 +2053,10 @@
             "type": "string",
             "format": "date-time",
             "description": "When the graph stored the value."
+          },
+          "malformed": {
+            "type": "string",
+            "description": "Why the value does not match the value type its attribute declares; absent when it matches. Observed values are kept even when malformed; intended values are refused."
           }
         },
         "required": [

@@ -243,7 +243,7 @@ func TestComputeRejects(t *testing.T) {
 		}}, graph.ErrUndefinedType},
 		{"invalid value", importer.Fragment{
 			Nodes: []importer.NodeEntry{node("a", "router", observed("serial", "S1"))},
-			Links: []importer.LinkEntry{cable("c", "a", "a", observed("label", "C-2"), observed("length-m", "long"))},
+			Links: []importer.LinkEntry{cable("c", "a", "a", observed("label", "C-2"), intended("length-m", "long"))},
 		}, graph.ErrInvalidValue},
 		{"link without identity", importer.Fragment{
 			Nodes: []importer.NodeEntry{node("a", "router", observed("serial", "S1"))},
