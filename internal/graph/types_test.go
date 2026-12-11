@@ -13,8 +13,9 @@ import (
 // type definitions.
 type anyTypes struct{}
 
-func (anyTypes) HasNodeType(string) bool { return true }
-func (anyTypes) HasLinkType(string) bool { return true }
+func (anyTypes) HasNodeType(string) bool        { return true }
+func (anyTypes) HasLinkType(string) bool        { return true }
+func (anyTypes) TypeLayer(string) (Layer, bool) { return "", false }
 func (anyTypes) AttrCheck(string, string) (func(string) error, bool) {
 	return func(string) error { return nil }, true
 }

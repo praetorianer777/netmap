@@ -463,6 +463,9 @@ func (c *computer) checkNew(from graph.ID, t types.Type, layer graph.Layer, attr
 	if !layer.Valid() {
 		return fmt.Errorf("fragment element %q: %w: %q", from, graph.ErrInvalidLayer, layer)
 	}
+	if layer != t.Layer {
+		return fmt.Errorf("fragment element %q: %w: on %s, type %q is on %s", from, graph.ErrLayerMismatch, layer, t.Name, t.Layer)
+	}
 	return c.checkRequired(from, "", t, attrs)
 }
 

@@ -130,9 +130,32 @@ func (g *Graph) LocationOf(id ID) (Location, bool) {
 	return g.locations[loc], true
 }
 
-// NodesIn returns the nodes placed directly in the location loc, ordered by
-// ID. Nodes in locations below loc are not included.
-func (g *Graph) NodesIn(loc ID) []ID { return sortedKeys(g.inside[loc]) }
+// NodesIn returns the nodes placed in the location loc or in any location
+// below it, such as the rooms and racks of a site, ordered by ID.
+func (g *Graph) NodesIn(loc ID) []ID {
+	children := map[ID][]ID{}
+	for _, l := range g.locations {
+		if l.Parent != "" {
+			children[l.Parent] = append(children[l.Parent], l.ID)
+		}
+	}
+	nodes := map[ID]struct{}{}
+	// seen guards against a parent cycle, which Replay does not rule out
+	// in a stored history.
+	seen := map[ID]bool{loc: true}
+	for queue := []ID{loc}; len(queue) > 0; queue = queue[1:] {
+		for id := range g.inside[queue[0]] {
+			nodes[id] = struct{}{}
+		}
+		for _, c := range children[queue[0]] {
+			if !seen[c] {
+				seen[c] = true
+				queue = append(queue, c)
+			}
+		}
+	}
+	return sortedKeys(nodes)
+}
 
 func (g *Graph) place(id, loc ID) {
 	if old, ok := g.placed[id]; ok {
