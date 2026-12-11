@@ -48,6 +48,9 @@ var (
 	// ErrUnknownValueType reports an attribute whose value type is not one
 	// of the value types this package defines.
 	ErrUnknownValueType = errors.New("unknown value type")
+	// ErrStrayFile reports a file in the type folder that is neither hidden
+	// nor a type definition file, such as "README.md" or "router.YAML".
+	ErrStrayFile = errors.New("not a type definition file")
 	// ErrInvalidEnds reports ends that a node type declares, or that do not
 	// pair declared attributes one to one.
 	ErrInvalidEnds = errors.New("invalid ends")
@@ -110,16 +113,9 @@ func (t Type) clone() Type {
 type Registry struct {
 	nodes map[string]Type
 	links map[string]Type
-	stray []string
 	// source maps each type name to the file that defines it.
 	source map[string]string
 }
-
-// Stray returns the files in the type folder that Load did not read because
-// they are not type definition files, such as "README.md" or
-// "optical/fibre.yaml.bak", as slash-separated paths within the folder,
-// sorted. It is empty when every file was read.
-func (r *Registry) Stray() []string { return slices.Clone(r.stray) }
 
 // NodeType returns the node type called name.
 func (r *Registry) NodeType(name string) (Type, bool) {
@@ -208,9 +204,10 @@ type attrDoc struct {
 // directories are not followed. Files are read in the order of
 // fs.WalkDir. Any other entry that is neither hidden nor a directory, such
 // as "README.md", "router.YAML" (extensions are case-sensitive) or a
-// symbolic link to a directory, is not read and does not stop the load;
-// Registry.Stray lists it. A file holds a list under the key "types" and
-// may contain several YAML documents. Unknown fields are an error. Load
+// symbolic link to a directory, is a stray file: it is not read, and Load
+// then returns no registry and one error per stray file, in path order,
+// that names it and wraps ErrStrayFile (NETMAP-R115). A file holds a list
+// under the key "types" and may contain several YAML documents. Unknown fields are an error. Load
 // returns no registry if any definition is invalid. It reads every file
 // regardless and joins one error per invalid definition, or per file that
 // cannot be read or parsed; each names the file by its slash-separated
@@ -247,9 +244,12 @@ func Load(fsys fs.FS) (*Registry, error) {
 	// fs.WalkDir orders each directory by entry name, which puts "a/b"
 	// before "a.txt"; callers get plain path order.
 	slices.Sort(stray)
-	r := &Registry{nodes: map[string]Type{}, links: map[string]Type{}, stray: stray}
+	r := &Registry{nodes: map[string]Type{}, links: map[string]Type{}}
 	definedIn := map[string]string{}
 	var errs []error
+	for _, path := range stray {
+		errs = append(errs, fmt.Errorf("%s: %w", path, ErrStrayFile))
+	}
 	for _, name := range files {
 		docs, err := readFile(fsys, name)
 		if err != nil {

@@ -50,7 +50,9 @@ definitions go into `./types`, or the folder named by `--types-dir` or
 ## Signing in
 
 On the loopback address netmap asks nobody to sign in: only the local
-machine can reach it. When it listens on an address other machines can
+machine can reach it. Web pages open in a browser on that machine cannot
+change anything either: a change must come from netmap's own page and be
+addressed to `localhost` or a loopback address, or netmap refuses it. When it listens on an address other machines can
 reach, every request to the API needs a signed-in user, and netmap refuses
 to start until the data folder holds at least one. Add a user with
 
@@ -63,7 +65,20 @@ characters; piped in, the first line of standard input is the password).
 Users are kept in `users.json` in the data folder, readable by its owner
 only, with their passwords hashed; a user added while netmap runs can sign
 in at once. The web interface then shows a sign-in form, and a session
-lasts 12 hours or until netmap restarts.
+lasts 12 hours or until netmap restarts. When it ends, the sign-in form
+shows again over the map, and signing in returns you to where you were.
+
+Manage the users with the same command:
+
+```sh
+netmap user list     --data-dir /var/lib/netmap
+netmap user password --data-dir /var/lib/netmap alice
+netmap user remove   --data-dir /var/lib/netmap alice
+```
+
+`password` reads the new password like `add` does. Removing a user or
+changing a password takes effect while netmap runs: that user's sessions
+end with their next request.
 
 Without a certificate netmap serves plain HTTP, so on the network the
 password and the session cookie travel unencrypted. Give it a certificate

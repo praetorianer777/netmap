@@ -3,7 +3,7 @@
   "info": {
     "title": "netmap API",
     "version": "1",
-    "description": "Reads and feeds netmap's multi-layer network graph. Every function of the web interface is available here. When netmap listens on the local machine only, the API has no authentication: anyone who can reach the listen address can read and change the graph. When it listens on an address other machines can reach, every operation but signing in (POST /session) answers 401 until the client signs in; signing in sets the HttpOnly cookie netmap_session, which later requests carry. Then a browser may send a request that changes something (any method but GET, HEAD and OPTIONS) only from netmap's own origin; from another origin it is refused with 403. Errors are JSON objects with an error message."
+    "description": "Reads and feeds netmap's multi-layer network graph. Every function of the web interface is available here. When netmap listens on the local machine only, the API has no authentication: anyone who can reach the listen address can read and change the graph. When it listens on an address other machines can reach, every operation but signing in (POST /session) answers 401 until the client signs in; signing in sets the HttpOnly cookie netmap_session, which later requests carry. A browser may send a request that changes something (any method but GET, HEAD and OPTIONS) only from netmap's own origin; from another origin it is refused with 403. On the local machine such a request must also name localhost or a loopback address as its host, else it is refused with 403 too. Errors are JSON objects with an error message."
   },
   "servers": [
     {
@@ -1829,6 +1829,13 @@
           },
           "preview": {
             "$ref": "#/components/schemas/Preview"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the importer read but could not take in, such as a file the input refers to, each naming its place in the input. Left out when there is none."
           }
         },
         "required": [

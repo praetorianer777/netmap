@@ -109,6 +109,10 @@ type Fragment struct {
 	Nodes     []NodeEntry
 	Links     []LinkEntry
 	RidesOver []RidesOver
+	// Notes tell the user what the importer read but could not take in,
+	// such as a file the input refers to; each is a sentence that names
+	// the place in the input. They change nothing in the graph.
+	Notes []string
 }
 
 // NodeEntry is a node of a fragment with its attribute values.
