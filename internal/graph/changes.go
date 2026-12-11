@@ -1,0 +1,146 @@
+package graph
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"time"
+)
+
+// ChangeKind says whether a change added, changed or removed its subject.
+type ChangeKind string
+
+const (
+	Added   ChangeKind = "added"
+	Changed ChangeKind = "changed"
+	// Removed is part of the vocabulary for consumers of Changes; the graph
+	// cannot remove anything yet, so Changes does not report it.
+	Removed ChangeKind = "removed"
+)
+
+// Subject says what a change is about.
+type Subject string
+
+const (
+	SubjectNode      Subject = "node"
+	SubjectLink      Subject = "link"
+	SubjectRidesOver Subject = "rides-over"
+	SubjectValue     Subject = "value"
+	SubjectLocation  Subject = "location"
+	// SubjectPlacement is a node placed in or moved to a location.
+	SubjectPlacement Subject = "placement"
+)
+
+// Change is one recorded modification of the graph, as Changes lists it.
+// Fields that do not apply to the subject are left empty.
+type Change struct {
+	Kind    ChangeKind
+	Subject Subject
+	At      time.Time
+	// Source names the importer, collector or person that made the change.
+	// It is the value's source for a value. For a node or link it is the
+	// source its initial values share, and empty when they have none or
+	// differ. Rides-over relations, locations and placements record no
+	// source, so it is empty for them.
+	Source string
+	// ID is the node or link for a node, link or value, the upper element
+	// for rides-over, the location for a location, and the node for a
+	// placement.
+	ID ID
+	// Lower is the element ID rides over.
+	Lower ID
+	// Name and State name the attribute of a value.
+	Name  string
+	State State
+	// Old and New are the value before and after the change for a value,
+	// and the location before and after for a placement. Old is empty for
+	// Added.
+	Old, New string
+}
+
+// Changes returns every change recorded after from and at or before to,
+// so that applying them to At(from) gives At(to). A node or link added
+// with initial values is listed first, followed by one added value for
+// each initial value, ordered by attribute name and then state. A value
+// set several times in the interval is listed each time, not as one net
+// change. The result is ordered by time and, within the same time, by the
+// order the changes were made. It is empty when from is not before to.
+func (g *Graph) Changes(from, to time.Time) []Change {
+	var out []Change
+	values := map[ID]map[attrKey]Value{}
+	placed := map[ID]ID{}
+	for _, c := range g.history {
+		in := c.at.After(from) && !c.at.After(to)
+		switch c.kind {
+		case nodeAdded, linkAdded:
+			id, subject := c.node.ID, SubjectNode
+			if c.kind == linkAdded {
+				id, subject = c.link.ID, SubjectLink
+			}
+			if c.attrs != nil {
+				values[id] = maps.Clone(c.attrs)
+			}
+			if in {
+				out = append(out, Change{Kind: Added, Subject: subject, At: c.at, Source: sharedSource(c.attrs), ID: id})
+				out = append(out, initialValues(id, c.at, c.attrs)...)
+			}
+		case attrSet:
+			old, had := values[c.id][c.key]
+			if values[c.id] == nil {
+				values[c.id] = map[attrKey]Value{}
+			}
+			values[c.id][c.key] = c.value
+			if in {
+				ch := Change{Kind: Added, Subject: SubjectValue, At: c.at, Source: c.value.Source, ID: c.id,
+					Name: c.key.name, State: c.key.state, New: c.value.Value}
+				if had {
+					ch.Kind, ch.Old = Changed, old.Value
+				}
+				out = append(out, ch)
+			}
+		case rideAdded:
+			if in {
+				out = append(out, Change{Kind: Added, Subject: SubjectRidesOver, At: c.at, ID: c.upper, Lower: c.lower})
+			}
+		case locationAdded:
+			if in {
+				out = append(out, Change{Kind: Added, Subject: SubjectLocation, At: c.at, ID: c.location.ID})
+			}
+		case nodePlaced:
+			old, had := placed[c.id]
+			placed[c.id] = c.place
+			if in {
+				ch := Change{Kind: Added, Subject: SubjectPlacement, At: c.at, ID: c.id, New: string(c.place)}
+				if had {
+					ch.Kind, ch.Old = Changed, string(old)
+				}
+				out = append(out, ch)
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Change) int { return a.At.Compare(b.At) })
+	return out
+}
+
+func sharedSource(attrs map[attrKey]Value) string {
+	var src string
+	for _, v := range attrs {
+		if src != "" && v.Source != src {
+			return ""
+		}
+		src = v.Source
+	}
+	return src
+}
+
+func initialValues(id ID, at time.Time, attrs map[attrKey]Value) []Change {
+	out := make([]Change, 0, len(attrs))
+	for k, v := range attrs {
+		out = append(out, Change{Kind: Added, Subject: SubjectValue, At: at, Source: v.Source, ID: id,
+			Name: k.name, State: k.state, New: v.Value})
+	}
+	slices.SortFunc(out, func(a, b Change) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), stateRank(a.State)-stateRank(b.State))
+	})
+	return out
+}

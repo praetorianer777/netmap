@@ -1,7 +1,8 @@
-// Package api serves netmap's HTTP API under Prefix: the graph and its
-// locations, the types it accepts, the importers, and imports that wait in
-// a preview until a person confirms or discards them. The embedded OpenAPI document, served
-// at Prefix+"/openapi.json", describes every route.
+// Package api serves netmap's HTTP API under Prefix: the graph, its
+// locations and the changes made to it, the types it accepts, the
+// importers, and imports that wait in a preview until a person confirms or
+// discards them. The embedded OpenAPI document, served at
+// Prefix+"/openapi.json", describes every route.
 //
 // The API has no authentication; whoever reaches the listen address can
 // read and change the graph.
@@ -58,6 +59,7 @@ var routes = []route{
 	{http.MethodGet, "/nodes/{id}", (*Server).getNode},
 	{http.MethodGet, "/links/{id}", (*Server).getLink},
 	{http.MethodGet, "/locations", (*Server).getLocations},
+	{http.MethodGet, "/changes", (*Server).getChanges},
 	{http.MethodPost, "/imports", (*Server).postImport},
 	{http.MethodGet, "/imports/{id}", (*Server).getImport},
 	{http.MethodPost, "/imports/{id}/confirm", (*Server).confirmImport},
