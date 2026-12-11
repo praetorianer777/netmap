@@ -74,7 +74,7 @@ func TestGraphSurvivesServerRestart(t *testing.T) {
 
 	url, stop := startRun(t, "--data-dir", dir)
 	var imp struct{ ID string }
-	if err := json.Unmarshal(call(t, http.MethodPost, url+"/api/v1/imports?source=netplan:web01", string(input), http.StatusCreated), &imp); err != nil {
+	if err := json.Unmarshal(call(t, http.MethodPost, url+"/api/v1/imports?source=netplan:web01&host=web01", string(input), http.StatusCreated), &imp); err != nil {
 		t.Fatal(err)
 	}
 	call(t, http.MethodPost, url+"/api/v1/imports/"+imp.ID+"/confirm", "", http.StatusNoContent)
@@ -131,7 +131,7 @@ func TestGraphAndPositionsSurviveRestart(t *testing.T) {
 	url, stop := startRun(t, "--data-dir", dir)
 	importStarted := time.Now()
 	var imp struct{ ID string }
-	if err := json.Unmarshal(call(t, http.MethodPost, url+"/api/v1/imports?source="+source, string(input), http.StatusCreated), &imp); err != nil {
+	if err := json.Unmarshal(call(t, http.MethodPost, url+"/api/v1/imports?source="+source+"&host=web01", string(input), http.StatusCreated), &imp); err != nil {
 		t.Fatal(err)
 	}
 	call(t, http.MethodPost, url+"/api/v1/imports/"+imp.ID+"/confirm", "", http.StatusNoContent)

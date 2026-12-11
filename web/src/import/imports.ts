@@ -1,0 +1,93 @@
+/** A staged import, the answer of POST /api/v1/imports. */
+export interface StagedImport {
+	id: string;
+	importer: string;
+	source: string;
+	preview: { nodes: unknown[]; links: unknown[]; ridesOver: unknown[] };
+}
+
+/** What the user hands over: pasted text or an uploaded file. */
+export type ImportInput = { text: string } | { file: File };
+
+/**
+ * An error answer of the API. code names errors a program acts on, such as
+ * host_needed for an input that does not name its host.
+ */
+export class ApiError extends Error {
+	constructor(
+		message: string,
+		readonly status: number,
+		readonly code?: string,
+	) {
+		super(message);
+		this.name = "ApiError";
+	}
+}
+
+const url = "/api/v1/imports";
+
+async function apiError(res: Response, what: string): Promise<ApiError> {
+	let message = `${what}: ${res.status} ${res.statusText}`;
+	let code: string | undefined;
+	try {
+		const body = (await res.json()) as { error?: unknown; code?: unknown };
+		if (typeof body.error === "string") {
+			message = body.error;
+		}
+		if (typeof body.code === "string") {
+			code = body.code;
+		}
+	} catch {
+		// A body that is no JSON leaves the status line as the message.
+	}
+	return new ApiError(message, res.status, code);
+}
+
+/**
+ * Posts an input as a multipart form and returns the staged import. host is
+ * sent only when it is not blank. Throws an ApiError when the API refuses
+ * the input.
+ */
+export async function stageImport(
+	input: ImportInput,
+	host?: string,
+): Promise<StagedImport> {
+	const form = new FormData();
+	if ("file" in input) {
+		form.append("file", input.file, input.file.name);
+	} else {
+		form.append("text", input.text);
+	}
+	if (host !== undefined && host.trim() !== "") {
+		form.append("host", host.trim());
+	}
+	const res = await fetch(url, {
+		method: "POST",
+		headers: { Accept: "application/json" },
+		body: form,
+	});
+	if (res.status !== 201) {
+		throw await apiError(res, `POST ${url}`);
+	}
+	return (await res.json()) as StagedImport;
+}
+
+/** Confirms a staged import, which applies it to the graph. */
+export async function confirmImport(id: string): Promise<void> {
+	const res = await fetch(`${url}/${encodeURIComponent(id)}/confirm`, {
+		method: "POST",
+	});
+	if (res.status !== 204) {
+		throw await apiError(res, `POST ${url}/${id}/confirm`);
+	}
+}
+
+/** Discards a staged import; the graph does not change. */
+export async function discardImport(id: string): Promise<void> {
+	const res = await fetch(`${url}/${encodeURIComponent(id)}`, {
+		method: "DELETE",
+	});
+	if (res.status !== 204) {
+		throw await apiError(res, `DELETE ${url}/${id}`);
+	}
+}

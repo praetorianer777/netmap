@@ -32,7 +32,7 @@ func TestNetplanImporter(t *testing.T) {
 		t.Errorf("Detect(web01.yaml) = %v; want high confidence", got)
 	}
 
-	frag, err := imp.Import(input, source)
+	frag, err := importer.ImportFor(imp, input, source, source)
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestNetplanImporter(t *testing.T) {
 		t.Errorf("fragment does not fit the built-in types: %v", err)
 	}
 
-	again, err := imp.Import(input, source)
+	again, err := importer.ImportFor(imp, input, source, source)
 	if err != nil || !reflect.DeepEqual(again, frag) {
 		t.Errorf("second Import differs from the first (err %v)", err)
 	}
@@ -188,8 +188,30 @@ func TestNetplanImporter(t *testing.T) {
 			"id in two sections":  "network:\n  version: 2\n  ethernets:\n    x: {}\n  bridges:\n    x: {}\n",
 		}
 		for name, in := range bad {
-			if _, err := imp.Import([]byte(in), source); !errors.Is(err, netplan.ErrInvalid) {
+			if _, err := importer.ImportFor(imp, []byte(in), source, source); !errors.Is(err, netplan.ErrInvalid) {
 				t.Errorf("Import(%s) error = %v; want ErrInvalid", name, err)
+			}
+			if _, err := imp.Import([]byte(in), source); !errors.Is(err, netplan.ErrInvalid) {
+				t.Errorf("Import(%s) without host error = %v; want ErrInvalid before a missing host", name, err)
+			}
+		}
+	})
+
+	t.Run("host", func(t *testing.T) {
+		if _, err := imp.Import(input, source); !errors.Is(err, importer.ErrHostNeeded) {
+			t.Errorf("Import without host error = %v; want ErrHostNeeded", err)
+		}
+		frag, err := importer.ImportFor(imp, input, source, "db02")
+		if err != nil {
+			t.Fatalf("Import with host db02: %v", err)
+		}
+		servers := nodesOfType(frag, "server")
+		if len(servers) != 1 || attrs(servers[0])["hostname"] != "db02" {
+			t.Errorf("servers = %+v; want one with hostname db02", servers)
+		}
+		for _, n := range nodesOfType(frag, "interface") {
+			if got := attrs(n)["device"]; got != "db02" {
+				t.Errorf("interface %q has device %q; want db02", n.Node.ID, got)
 			}
 		}
 	})

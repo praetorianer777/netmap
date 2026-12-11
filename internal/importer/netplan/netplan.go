@@ -6,10 +6,9 @@
 // link, and tunnels over their link or, without one, over the interface
 // that holds their local address.
 //
-// A netplan file does not name its host. Until netmap has a way to supply
-// it, the server's hostname is the source string Import receives, so a
-// caller that wants a meaningful host passes a source such as
-// "netplan:web01".
+// A netplan file does not name its host, so the importer is an
+// importer.HostImporter: the caller supplies the host's name to ImportHost,
+// and it becomes the server's hostname and the device of its interfaces.
 //
 // Not imported: wifis and the other device sections, renderer, mtu, dhcp4,
 // dhcp6, routes, gateway4, gateway6, nameservers, VLAN and tunnel IDs,
@@ -144,12 +143,19 @@ func (b *builder) value(name, v string) graph.AttrValue {
 }
 
 // Import turns a netplan file into a fragment whose values are all
-// intended and carry source; see the package documentation for the mapping
-// and for how the host is named. It returns an error wrapping ErrInvalid
-// when input is not YAML, has no "network" with version 2, holds an address
-// or MAC address that does not parse, or refers to an interface it does not
-// define.
-func (Importer) Import(input []byte, source string) (importer.Fragment, error) {
+// intended and carry source; see the package documentation for the mapping.
+// Because a netplan file does not name its host, it returns an error
+// wrapping importer.ErrHostNeeded for every valid input; use ImportHost.
+func (imp Importer) Import(input []byte, source string) (importer.Fragment, error) {
+	return imp.ImportHost(input, source, "")
+}
+
+// ImportHost turns a netplan file of the host named host into a fragment.
+// It returns an error wrapping ErrInvalid when input is not YAML, has no
+// "network" with version 2, holds an address or MAC address that does not
+// parse, or refers to an interface it does not define, and else
+// importer.ErrHostNeeded when host is empty.
+func (Importer) ImportHost(input []byte, source, host string) (importer.Fragment, error) {
 	var f file
 	if err := yaml.Unmarshal(input, &f); err != nil {
 		return importer.Fragment{}, fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -160,7 +166,7 @@ func (Importer) Import(input []byte, source string) (importer.Fragment, error) {
 	if f.Network.Version != 2 {
 		return importer.Fragment{}, fmt.Errorf("%w: version %d, want 2", ErrInvalid, f.Network.Version)
 	}
-	b := &builder{source: source, host: source, ifaceID: map[string]graph.ID{}, owner: map[netip.Addr]graph.ID{}}
+	b := &builder{source: source, host: host, ifaceID: map[string]graph.ID{}, owner: map[netip.Addr]graph.ID{}}
 	b.frag.Nodes = append(b.frag.Nodes, importer.NodeEntry{
 		Node:  graph.Node{ID: "server", Type: "server", Layer: graph.Physical},
 		Attrs: []graph.AttrValue{b.value("hostname", b.host)},
@@ -189,6 +195,9 @@ func (Importer) Import(input []byte, source string) (importer.Fragment, error) {
 				return importer.Fragment{}, err
 			}
 		}
+	}
+	if host == "" {
+		return importer.Fragment{}, importer.ErrHostNeeded
 	}
 	return b.frag, nil
 }

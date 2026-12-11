@@ -84,7 +84,7 @@ func TestImportPreviewConfirm(t *testing.T) {
 	}
 
 	var imp importJSON
-	c.do(http.MethodPost, "/imports?source=netplan:web01", readFile(t, "../importer/netplan/testdata/web01.yaml"), http.StatusCreated, &imp)
+	c.do(http.MethodPost, "/imports?source=netplan:web01&host=web01", readFile(t, "../importer/netplan/testdata/web01.yaml"), http.StatusCreated, &imp)
 	if imp.Importer != "netplan" || imp.Source != "netplan:web01" || imp.ID == "" {
 		t.Errorf("POST imports = id %q importer %q source %q, want detected netplan with the given source", imp.ID, imp.Importer, imp.Source)
 	}
@@ -115,7 +115,7 @@ func TestImportPreviewConfirm(t *testing.T) {
 	c.do(http.MethodGet, "/imports/"+imp.ID, "", http.StatusNotFound, nil)
 
 	var ip importJSON
-	c.do(http.MethodPost, "/imports?format=iproute2&source=iproute2:web01", readFile(t, "../importer/iproute2/testdata/web01-link.json"), http.StatusCreated, &ip)
+	c.do(http.MethodPost, "/imports?format=iproute2&source=iproute2:web01&host=web01", readFile(t, "../importer/iproute2/testdata/web01-link.json"), http.StatusCreated, &ip)
 	if ip.Importer != "iproute2" {
 		t.Errorf("importer = %q, want iproute2", ip.Importer)
 	}
@@ -127,7 +127,7 @@ func TestImportPreviewConfirm(t *testing.T) {
 	}
 
 	var lldp importJSON
-	c.do(http.MethodPost, "/imports?source=lldpd:leaf1", readFile(t, "../importer/lldpd/testdata/single.json"), http.StatusCreated, &lldp)
+	c.do(http.MethodPost, "/imports?source=lldpd:leaf1&host=leaf1", readFile(t, "../importer/lldpd/testdata/single.json"), http.StatusCreated, &lldp)
 	c.do(http.MethodPost, "/imports/"+lldp.ID+"/confirm", "", http.StatusNoContent, nil)
 	c.do(http.MethodGet, "/graph", "", http.StatusOK, &after)
 	if len(after.Links) == 0 {
@@ -146,7 +146,7 @@ func TestDiscardImport(t *testing.T) {
 	s := newTestServer(t)
 	c := client{t: t, s: s, doc: openAPIDoc(t)}
 	var imp importJSON
-	c.do(http.MethodPost, "/imports?source=netplan:web01", readFile(t, "../importer/netplan/testdata/web01.yaml"), http.StatusCreated, &imp)
+	c.do(http.MethodPost, "/imports?source=netplan:web01&host=web01", readFile(t, "../importer/netplan/testdata/web01.yaml"), http.StatusCreated, &imp)
 	c.do(http.MethodDelete, "/imports/"+imp.ID, "", http.StatusNoContent, nil)
 	c.do(http.MethodGet, "/imports/"+imp.ID, "", http.StatusNotFound, nil)
 	c.do(http.MethodDelete, "/imports/"+imp.ID, "", http.StatusNotFound, nil)
@@ -163,8 +163,8 @@ func TestConfirmOutdatedPreview(t *testing.T) {
 	c := client{t: t, s: s, doc: openAPIDoc(t)}
 	input := readFile(t, "../importer/netplan/testdata/web01.yaml")
 	var first, second importJSON
-	c.do(http.MethodPost, "/imports?source=netplan:web01", input, http.StatusCreated, &first)
-	c.do(http.MethodPost, "/imports?source=netplan:web01", input, http.StatusCreated, &second)
+	c.do(http.MethodPost, "/imports?source=netplan:web01&host=web01", input, http.StatusCreated, &first)
+	c.do(http.MethodPost, "/imports?source=netplan:web01&host=web01", input, http.StatusCreated, &second)
 	c.do(http.MethodPost, "/imports/"+first.ID+"/confirm", "", http.StatusNoContent, nil)
 	c.do(http.MethodPost, "/imports/"+second.ID+"/confirm", "", http.StatusConflict, nil)
 	c.do(http.MethodGet, "/imports/"+second.ID, "", http.StatusNotFound, nil)
@@ -248,7 +248,7 @@ func TestConcurrentUse(t *testing.T) {
 	for i := range 8 {
 		wg.Go(func() {
 			rec := httptest.NewRecorder()
-			s.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, fmt.Sprintf("%s/imports?source=netplan:host%d", Prefix, i), strings.NewReader(input)))
+			s.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, fmt.Sprintf("%s/imports?source=netplan:host%d&host=host%d", Prefix, i, i), strings.NewReader(input)))
 			var imp importJSON
 			if err := json.Unmarshal(rec.Body.Bytes(), &imp); err != nil || rec.Code != http.StatusCreated {
 				t.Errorf("POST imports = %d %s", rec.Code, rec.Body)

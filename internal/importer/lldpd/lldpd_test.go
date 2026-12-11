@@ -30,7 +30,7 @@ func TestLldpdImporter(t *testing.T) {
 	}
 	load := func(t *testing.T, file, src string) importer.Fragment {
 		t.Helper()
-		frag, err := imp.Import(read(t, file), src)
+		frag, err := importer.ImportFor(imp, read(t, file), src, src)
 		if err != nil {
 			t.Fatalf("Import(%s): %v", file, err)
 		}
@@ -141,7 +141,7 @@ func TestLldpdImporter(t *testing.T) {
 			},
 		}
 		for _, c := range cases {
-			frag, err := imp.Import([]byte(c.input), source)
+			frag, err := importer.ImportFor(imp, []byte(c.input), source, source)
 			if err != nil {
 				t.Errorf("%s: Import: %v", c.name, err)
 				continue
@@ -247,7 +247,7 @@ func TestLldpdImporter(t *testing.T) {
 			"json0 without name":  `{"lldp": [{"interface": [{` + chassis + `, ` + port + `}]}]}`,
 		}
 		for name, in := range bad {
-			if _, err := imp.Import([]byte(in), source); !errors.Is(err, lldpd.ErrInvalid) {
+			if _, err := importer.ImportFor(imp, []byte(in), source, source); !errors.Is(err, lldpd.ErrInvalid) {
 				t.Errorf("Import(%s) error = %v; want ErrInvalid", name, err)
 			}
 		}

@@ -81,7 +81,7 @@ func TestBpftoolImporter(t *testing.T) {
 		if err := apply(graph.New(reg), frag); err != nil {
 			t.Errorf("fragment does not fit the built-in types: %v", err)
 		}
-		again, err := imp.Import(netInput, source)
+		again, err := importer.ImportFor(imp, netInput, source, source)
 		if err != nil || !reflect.DeepEqual(again, frag) {
 			t.Errorf("second Import differs from the first (err %v)", err)
 		}
@@ -205,7 +205,7 @@ func TestBpftoolImporter(t *testing.T) {
 			"negative id":    `[{"xdp":[{"devname":"eth0","mode":"driver","id":-1}]}]`,
 		}
 		for name, in := range bad {
-			if _, err := imp.Import([]byte(in), source); !errors.Is(err, bpftool.ErrInvalid) {
+			if _, err := importer.ImportFor(imp, []byte(in), source, source); !errors.Is(err, bpftool.ErrInvalid) {
 				t.Errorf("Import(%s) error = %v; want ErrInvalid", name, err)
 			}
 		}
@@ -213,13 +213,13 @@ func TestBpftoolImporter(t *testing.T) {
 
 	t.Run("reload", func(t *testing.T) {
 		g := graph.New(reg)
-		first, err := imp.Import(netInput, source)
+		first, err := importer.ImportFor(imp, netInput, source, source)
 		if err != nil {
 			t.Fatalf("Import: %v", err)
 		}
 		mergeInto(t, g, reg, first)
 		before := len(g.Nodes())
-		reloaded, err := imp.Import(reloadedInput, source)
+		reloaded, err := importer.ImportFor(imp, reloadedInput, source, source)
 		if err != nil {
 			t.Fatalf("Import: %v", err)
 		}
@@ -259,12 +259,12 @@ func TestBpftoolImporter(t *testing.T) {
 	t.Run("merges with iproute2", func(t *testing.T) {
 		const host = "web01"
 		g := graph.New(reg)
-		links, err := iproute2.Importer{}.Import(readFile(t, "../iproute2/testdata/web01-addr.json"), host)
+		links, err := iproute2.Importer{}.ImportHost(readFile(t, "../iproute2/testdata/web01-addr.json"), host, host)
 		if err != nil {
 			t.Fatalf("iproute2 Import: %v", err)
 		}
 		mergeInto(t, g, reg, links)
-		progs, err := imp.Import(netInput, host)
+		progs, err := importer.ImportFor(imp, netInput, host, host)
 		if err != nil {
 			t.Fatalf("Import: %v", err)
 		}
@@ -323,7 +323,7 @@ func readFile(t *testing.T, name string) []byte {
 
 func importFile(t *testing.T, imp importer.Importer, input []byte) importer.Fragment {
 	t.Helper()
-	frag, err := imp.Import(input, source)
+	frag, err := importer.ImportFor(imp, input, source, source)
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}

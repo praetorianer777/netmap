@@ -163,3 +163,32 @@ func TestRegistryUsesAnyImporter(t *testing.T) {
 		t.Errorf("duplicate registration replaced pair with %T", imp)
 	}
 }
+
+type hostedImporter struct{ hostsImporter }
+
+func (hostedImporter) ImportHost(input []byte, source, host string) (importer.Fragment, error) {
+	if host == "" {
+		return importer.Fragment{}, importer.ErrHostNeeded
+	}
+	return importer.Fragment{Nodes: []importer.NodeEntry{{
+		Node:  graph.Node{ID: "h", Type: "device", Layer: graph.Physical},
+		Attrs: []graph.AttrValue{{Name: "hostname", State: graph.Observed, Value: host, Source: source}},
+	}}}, nil
+}
+
+func TestImportForPassesHost(t *testing.T) {
+	in := []byte("host db01")
+	if _, err := importer.ImportFor(hostsImporter{}, in, "s", "web01"); !errors.Is(err, importer.ErrHostNotTaken) {
+		t.Errorf("ImportFor(hosts, host web01) error = %v; want ErrHostNotTaken", err)
+	}
+	if _, err := importer.ImportFor(hostsImporter{}, in, "s", ""); err != nil {
+		t.Errorf("ImportFor(hosts, no host): %v", err)
+	}
+	if _, err := importer.ImportFor(hostedImporter{}, in, "s", ""); !errors.Is(err, importer.ErrHostNeeded) {
+		t.Errorf("ImportFor(hosted, no host) error = %v; want ErrHostNeeded", err)
+	}
+	frag, err := importer.ImportFor(hostedImporter{}, in, "s", "web01")
+	if err != nil || frag.Nodes[0].Attrs[0].Value != "web01" {
+		t.Errorf("ImportFor(hosted, host web01) = %+v, %v; want hostname web01", frag, err)
+	}
+}

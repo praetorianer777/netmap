@@ -37,9 +37,9 @@
 // A master or parent that the input does not list, such as a parent in
 // another network namespace, gets no rides-over relation.
 //
-// The output does not name its host. As in the netplan importer, the
-// server's hostname is the source string Import receives, so a caller that
-// wants a meaningful host passes a source such as "iproute2:web01".
+// The output does not name its host, so the importer is an
+// importer.HostImporter: the caller supplies the host's name to ImportHost,
+// and it becomes the server's hostname and the device of its interfaces.
 package iproute2
 
 import (
@@ -211,11 +211,20 @@ func (b *builder) value(name, v string) graph.AttrValue {
 
 // Import turns `ip -j link` or `ip -j addr` output into a fragment whose
 // values are all observed and carry source; see the package documentation
-// for the mapping and for how the host is named. Empty objects in the
-// array are skipped. It returns an error wrapping ErrInvalid when input is
-// not a JSON array of objects, an entry has no ifname, two entries share
-// an ifname, or an address does not parse or has no valid prefix length.
-func (Importer) Import(input []byte, source string) (importer.Fragment, error) {
+// for the mapping. Because the output does not name its host, it returns
+// an error wrapping importer.ErrHostNeeded for every valid input; use
+// ImportHost.
+func (imp Importer) Import(input []byte, source string) (importer.Fragment, error) {
+	return imp.ImportHost(input, source, "")
+}
+
+// ImportHost turns `ip -j link` or `ip -j addr` output of the host named
+// host into a fragment. Empty objects in the array are skipped. It returns
+// an error wrapping ErrInvalid when input is not a JSON array of objects,
+// an entry has no ifname, two entries share an ifname, or an address does
+// not parse or has no valid prefix length, and else importer.ErrHostNeeded
+// when host is empty.
+func (Importer) ImportHost(input []byte, source, host string) (importer.Fragment, error) {
 	var raws []json.RawMessage
 	if err := json.Unmarshal(input, &raws); err != nil {
 		return importer.Fragment{}, fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -223,7 +232,7 @@ func (Importer) Import(input []byte, source string) (importer.Fragment, error) {
 	if raws == nil {
 		return importer.Fragment{}, fmt.Errorf("%w: not a JSON array", ErrInvalid)
 	}
-	b := &builder{source: source, host: source, links: map[string]*link{}, ifaceID: map[string]graph.ID{}}
+	b := &builder{source: source, host: host, links: map[string]*link{}, ifaceID: map[string]graph.ID{}}
 	var order []*link
 	for i, raw := range raws {
 		if isEmpty(raw) {
@@ -254,6 +263,9 @@ func (Importer) Import(input []byte, source string) (importer.Fragment, error) {
 	}
 	for _, l := range order {
 		b.addRides(l)
+	}
+	if host == "" {
+		return importer.Fragment{}, importer.ErrHostNeeded
 	}
 	return b.frag, nil
 }
