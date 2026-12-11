@@ -80,6 +80,19 @@ function drag(el: Element, dx: number, dy: number) {
 	send("mouseup", view, 100 + dx, 100 + dy);
 }
 
+// React Flow binds d3-drag to a node in a passive effect, which can run after
+// the node is already in the DOM, and a mousedown before then is lost. d3
+// keeps a selection's listeners in __on, so the drag waits for its own.
+async function draggable(el: Element) {
+	await waitFor(() =>
+		expect(
+			(el as Element & { __on?: { type: string; name: string }[] }).__on,
+		).toContainEqual(
+			expect.objectContaining({ type: "mousedown", name: "drag" }),
+		),
+	);
+}
+
 function position(el: HTMLElement): { x: number; y: number } {
 	const m = el.style.transform.match(
 		/translate\((-?[0-9.e+-]+)px,\s*(-?[0-9.e+-]+)px\)/,
@@ -110,6 +123,7 @@ test("node positions survive reload and import", async (ctx) => {
 
 	const first = await renderMap();
 	const laidOut = position(first.el("a"));
+	await draggable(first.el("a"));
 	await act(async () => drag(first.el("a"), 120, 80));
 	await waitFor(() => expect(server.puts).toHaveLength(1));
 	const moved = position(first.el("a"));
@@ -163,6 +177,7 @@ test("a collapsed site's node is not stored when dragged", async () => {
 		return el!;
 	});
 	const before = position(site);
+	await draggable(site);
 	await act(async () => drag(site, 60, 40));
 	await waitFor(() => expect(position(site)).not.toEqual(before));
 	expect(server.puts).toEqual([]);
