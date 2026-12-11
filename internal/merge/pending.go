@@ -51,16 +51,26 @@ type pendingImport struct {
 // concurrent use: whoever else reads or changes it must not do so while a
 // call of Pending runs.
 type Pending struct {
-	mu      sync.Mutex
-	g       *graph.Graph
-	reg     *types.Registry
+	mu sync.Mutex
+	g  *graph.Graph
+	// reg returns the types to merge with, read anew on every Stage and
+	// Confirm so that a pending store over a types.Live follows reloads.
+	reg     func() *types.Registry
 	imports map[string]*pendingImport
 }
 
 // NewPending returns an empty store of pending imports into g, whose types
 // reg defines.
 func NewPending(g *graph.Graph, reg *types.Registry) *Pending {
-	return &Pending{g: g, reg: reg, imports: map[string]*pendingImport{}}
+	return &Pending{g: g, reg: func() *types.Registry { return reg }, imports: map[string]*pendingImport{}}
+}
+
+// NewLivePending returns an empty store of pending imports into g that
+// merges with the types live holds at the time of each Stage and Confirm.
+// A pending import staged before the types were reloaded is outdated when
+// the reload changes its plan or preview.
+func NewLivePending(g *graph.Graph, live *types.Live) *Pending {
+	return &Pending{g: g, reg: live.Registry, imports: map[string]*pendingImport{}}
 }
 
 // Stage computes how frag would merge into the graph and keeps the result
@@ -71,7 +81,7 @@ func (p *Pending) Stage(frag importer.Fragment, source string) (Staged, error) {
 	frag = cloneFragment(frag)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	plan, err := Compute(p.g, p.reg, frag)
+	plan, err := Compute(p.g, p.reg(), frag)
 	if err != nil {
 		return Staged{}, err
 	}
@@ -117,7 +127,7 @@ func (p *Pending) Confirm(id string) error {
 		return fmt.Errorf("%w: %q", ErrUnknownImport, id)
 	}
 	delete(p.imports, id)
-	plan, err := Compute(p.g, p.reg, pi.frag)
+	plan, err := Compute(p.g, p.reg(), pi.frag)
 	if err != nil {
 		return fmt.Errorf("confirm import %q: %w: %w", id, ErrPreviewOutdated, err)
 	}
