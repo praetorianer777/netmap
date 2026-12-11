@@ -1,0 +1,409 @@
+// Package api serves netmap's HTTP API under Prefix: the graph, the types
+// it accepts, the importers, and imports that wait in a preview until a
+// person confirms or discards them. The embedded OpenAPI document, served
+// at Prefix+"/openapi.json", describes every route.
+//
+// The API has no authentication; whoever reaches the listen address can
+// read and change the graph.
+package api
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/praetorianer777/netmap/internal/graph"
+	"github.com/praetorianer777/netmap/internal/importer"
+	"github.com/praetorianer777/netmap/internal/merge"
+	"github.com/praetorianer777/netmap/internal/types"
+)
+
+// Prefix is the path every route of the API starts with.
+const Prefix = "/api/v1"
+
+// MaxBodyBytes is the largest request body the API reads. A larger body is
+// refused with 413.
+const MaxBodyBytes = 8 << 20
+
+//go:embed openapi.json
+var openAPI []byte
+
+// OpenAPI returns the OpenAPI 3.1 document that describes the API.
+func OpenAPI() []byte { return append([]byte(nil), openAPI...) }
+
+type route struct {
+	method string
+	// path is relative to Prefix and uses the wildcard syntax of
+	// net/http.ServeMux, which matches OpenAPI's path templates.
+	path   string
+	handle func(*Server, http.ResponseWriter, *http.Request)
+}
+
+// routes is kept as data so that TestOpenAPICoversRoutes can compare it
+// with the OpenAPI document.
+var routes = []route{
+	{http.MethodGet, "/openapi.json", (*Server).getOpenAPI},
+	{http.MethodGet, "/types", (*Server).getTypes},
+	{http.MethodGet, "/importers", (*Server).getImporters},
+	{http.MethodGet, "/graph", (*Server).getGraph},
+	{http.MethodGet, "/nodes/{id}", (*Server).getNode},
+	{http.MethodGet, "/links/{id}", (*Server).getLink},
+	{http.MethodPost, "/imports", (*Server).postImport},
+	{http.MethodGet, "/imports/{id}", (*Server).getImport},
+	{http.MethodPost, "/imports/{id}/confirm", (*Server).confirmImport},
+	{http.MethodDelete, "/imports/{id}", (*Server).discardImport},
+}
+
+// Server is the API's http.Handler. It holds the graph in memory; the
+// graph starts empty. It is safe for concurrent use.
+type Server struct {
+	// mu guards g: the graph is not safe for concurrent use, so readers
+	// hold mu for reading and confirming an import holds it for writing.
+	mu        sync.RWMutex
+	g         *graph.Graph
+	live      *types.Live
+	importers *importer.Registry
+	pending   *merge.Pending
+
+	// formats maps a pending import's ID to the importer that read it,
+	// which merge.Staged does not record.
+	formatsMu sync.Mutex
+	formats   map[string]string
+
+	mux *http.ServeMux
+}
+
+// New returns a Server over an empty graph whose types live holds, reading
+// imports with the importers of importers.
+func New(live *types.Live, importers *importer.Registry) *Server {
+	g := graph.New(live)
+	s := &Server{
+		g:         g,
+		live:      live,
+		importers: importers,
+		pending:   merge.NewLivePending(g, live),
+		formats:   map[string]string{},
+		mux:       http.NewServeMux(),
+	}
+	for _, rt := range routes {
+		h := rt.handle
+		s.mux.HandleFunc(rt.method+" "+Prefix+rt.path, func(w http.ResponseWriter, r *http.Request) { h(s, w, r) })
+	}
+	s.mux.HandleFunc("/", s.notRouted)
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+
+// notRouted answers in JSON what ServeMux would answer in text: 405 with
+// an Allow header when the path is routed for other methods, else 404.
+func (s *Server) notRouted(w http.ResponseWriter, r *http.Request) {
+	var allow []string
+	for _, m := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		probe := r.Clone(r.Context())
+		probe.Method = m
+		if _, pattern := s.mux.Handler(probe); pattern != "/" {
+			allow = append(allow, m)
+		}
+	}
+	if len(allow) == 0 {
+		writeError(w, http.StatusNotFound, "no such route: "+r.URL.Path)
+		return
+	}
+	for _, m := range allow {
+		w.Header().Add("Allow", m)
+	}
+	writeError(w, http.StatusMethodNotAllowed, fmt.Sprintf("method %s not allowed on %s", r.Method, r.URL.Path))
+}
+
+func (s *Server) getOpenAPI(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(openAPI)
+}
+
+type typesJSON struct {
+	Layers    []graph.Layer `json:"layers"`
+	NodeTypes []typeJSON    `json:"nodeTypes"`
+	LinkTypes []typeJSON    `json:"linkTypes"`
+}
+
+type typeJSON struct {
+	Name       string          `json:"name"`
+	Kind       types.Kind      `json:"kind"`
+	Layer      graph.Layer     `json:"layer"`
+	Identity   []string        `json:"identity"`
+	Attributes []attributeJSON `json:"attributes"`
+}
+
+type attributeJSON struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Type        types.ValueType `json:"type"`
+	Required    bool            `json:"required"`
+}
+
+func (s *Server) getTypes(w http.ResponseWriter, _ *http.Request) {
+	reg := s.live.Registry()
+	writeJSON(w, http.StatusOK, typesJSON{
+		Layers:    graph.Layers(),
+		NodeTypes: typesOf(reg.NodeTypes()),
+		LinkTypes: typesOf(reg.LinkTypes()),
+	})
+}
+
+func typesOf(ts []types.Type) []typeJSON {
+	out := make([]typeJSON, 0, len(ts))
+	for _, t := range ts {
+		attrs := make([]attributeJSON, 0, len(t.Attributes))
+		for _, a := range t.Attributes {
+			attrs = append(attrs, attributeJSON{a.Name, a.Description, a.Type, a.Required})
+		}
+		identity := append([]string{}, t.Identity...)
+		out = append(out, typeJSON{t.Name, t.Kind, t.Layer, identity, attrs})
+	}
+	return out
+}
+
+type importersJSON struct {
+	Importers []importerJSON `json:"importers"`
+}
+
+type importerJSON struct {
+	Name string `json:"name"`
+}
+
+func (s *Server) getImporters(w http.ResponseWriter, _ *http.Request) {
+	out := importersJSON{Importers: []importerJSON{}}
+	for _, imp := range s.importers.List() {
+		out.Importers = append(out.Importers, importerJSON{imp.Name()})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type graphJSON struct {
+	Nodes []nodeJSON `json:"nodes"`
+	Links []linkJSON `json:"links"`
+}
+
+type nodeJSON struct {
+	ID    graph.ID    `json:"id"`
+	Type  string      `json:"type"`
+	Layer graph.Layer `json:"layer"`
+	Attrs []attrJSON  `json:"attrs"`
+	// RidesOver lists the elements this one rides over.
+	RidesOver []graph.ID `json:"ridesOver"`
+}
+
+type linkJSON struct {
+	nodeJSON
+	A graph.ID `json:"a"`
+	B graph.ID `json:"b"`
+}
+
+type attrJSON struct {
+	Name   string      `json:"name"`
+	State  graph.State `json:"state"`
+	Value  string      `json:"value"`
+	Source string      `json:"source"`
+	At     time.Time   `json:"at"`
+}
+
+func (s *Server) getGraph(w http.ResponseWriter, _ *http.Request) {
+	s.mu.RLock()
+	out := graphJSON{Nodes: []nodeJSON{}, Links: []linkJSON{}}
+	for _, n := range s.g.Nodes() {
+		out.Nodes = append(out.Nodes, s.node(n))
+	}
+	for _, l := range s.g.Links() {
+		out.Links = append(out.Links, s.link(l))
+	}
+	s.mu.RUnlock()
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) getNode(w http.ResponseWriter, r *http.Request) {
+	id := graph.ID(r.PathValue("id"))
+	s.mu.RLock()
+	n, ok := s.g.Node(id)
+	var out nodeJSON
+	if ok {
+		out = s.node(n)
+	}
+	s.mu.RUnlock()
+	if !ok {
+		writeError(w, http.StatusNotFound, fmt.Sprintf("no node %q", id))
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
+	id := graph.ID(r.PathValue("id"))
+	s.mu.RLock()
+	l, ok := s.g.Link(id)
+	var out linkJSON
+	if ok {
+		out = s.link(l)
+	}
+	s.mu.RUnlock()
+	if !ok {
+		writeError(w, http.StatusNotFound, fmt.Sprintf("no link %q", id))
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// node and link must be called with mu held.
+func (s *Server) node(n graph.Node) nodeJSON {
+	out := nodeJSON{ID: n.ID, Type: n.Type, Layer: n.Layer, Attrs: []attrJSON{}, RidesOver: []graph.ID{}}
+	for _, a := range s.g.Attrs(n.ID) {
+		out.Attrs = append(out.Attrs, attrJSON{a.Name, a.State, a.Value.Value, a.Source, a.At})
+	}
+	out.RidesOver = append(out.RidesOver, s.g.RidesOver(n.ID)...)
+	return out
+}
+
+func (s *Server) link(l graph.Link) linkJSON {
+	return linkJSON{nodeJSON: s.node(graph.Node{ID: l.ID, Type: l.Type, Layer: l.Layer}), A: l.A, B: l.B}
+}
+
+type importJSON struct {
+	ID       string        `json:"id"`
+	Importer string        `json:"importer"`
+	Source   string        `json:"source"`
+	Preview  merge.Preview `json:"preview"`
+}
+
+type ambiguousJSON struct {
+	Error      string   `json:"error"`
+	Candidates []string `json:"candidates"`
+}
+
+func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
+	input, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBodyBytes))
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body larger than %d bytes", MaxBodyBytes))
+			return
+		}
+		writeError(w, http.StatusBadRequest, "read request body: "+err.Error())
+		return
+	}
+	imp, ok := s.pickImporter(w, r.URL.Query().Get("format"), input)
+	if !ok {
+		return
+	}
+	source := r.URL.Query().Get("source")
+	if source == "" {
+		source = "importer:" + imp.Name()
+	}
+	frag, err := imp.Import(input, source)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// Staging only reads the graph, so readers may run alongside it;
+	// Pending serialises its own calls.
+	s.mu.RLock()
+	staged, err := s.pending.Stage(frag, source)
+	s.mu.RUnlock()
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	s.formatsMu.Lock()
+	s.formats[staged.ID] = imp.Name()
+	s.formatsMu.Unlock()
+	w.Header().Set("Location", Prefix+"/imports/"+staged.ID)
+	writeJSON(w, http.StatusCreated, importJSON{staged.ID, imp.Name(), staged.Source, staged.Preview})
+}
+
+// pickImporter returns the importer format names, or the one that detects
+// input best when format is empty. It writes the error response itself
+// and returns false when there is none.
+func (s *Server) pickImporter(w http.ResponseWriter, format string, input []byte) (importer.Importer, bool) {
+	if format != "" {
+		imp, ok := s.importers.Get(format)
+		if !ok {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown format %q", format))
+		}
+		return imp, ok
+	}
+	m, err := s.importers.Detect(input)
+	if amb, ok := errors.AsType[*importer.AmbiguousError](err); ok {
+		writeJSON(w, http.StatusConflict, ambiguousJSON{Error: err.Error() + "; name one with the query parameter format", Candidates: amb.Candidates})
+		return nil, false
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	return m.Importer, true
+}
+
+func (s *Server) getImport(w http.ResponseWriter, r *http.Request) {
+	staged, err := s.pending.Get(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	s.formatsMu.Lock()
+	format := s.formats[staged.ID]
+	s.formatsMu.Unlock()
+	writeJSON(w, http.StatusOK, importJSON{staged.ID, format, staged.Source, staged.Preview})
+}
+
+func (s *Server) confirmImport(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	s.mu.Lock()
+	err := s.pending.Confirm(id)
+	s.mu.Unlock()
+	if !errors.Is(err, merge.ErrUnknownImport) {
+		s.forget(id)
+	}
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, merge.ErrUnknownImport):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, merge.ErrPreviewOutdated):
+		writeError(w, http.StatusConflict, err.Error()+"; post the input again for a fresh preview")
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+func (s *Server) discardImport(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.pending.Discard(id); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	s.forget(id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) forget(id string) {
+	s.formatsMu.Lock()
+	delete(s.formats, id)
+	s.formatsMu.Unlock()
+}
+
+type errorJSON struct {
+	Error string `json:"error"`
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, errorJSON{msg})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}

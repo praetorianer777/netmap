@@ -15,6 +15,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/praetorianer777/netmap/internal/api"
+	"github.com/praetorianer777/netmap/internal/importer"
+	_ "github.com/praetorianer777/netmap/internal/importer/bpftool"
+	_ "github.com/praetorianer777/netmap/internal/importer/iproute2"
+	_ "github.com/praetorianer777/netmap/internal/importer/lldpd"
+	_ "github.com/praetorianer777/netmap/internal/importer/netplan"
 	"github.com/praetorianer777/netmap/internal/types"
 	"github.com/praetorianer777/netmap/web"
 )
@@ -75,9 +81,17 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	return cfg, nil
 }
 
-func newServer() http.Handler {
+// newServer serves the web interface, the API under /api/ and /healthz.
+// The API holds the graph in memory, so it starts empty on every start.
+func newServer(live *types.Live) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", web.Handler())
+	apiHandler := api.New(live, importer.Default())
+	// ServeMux refuses a method-less "/api/" next to "GET /", so the API is
+	// mounted once per method it may answer.
+	for _, m := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		mux.Handle(m+" /api/", apiHandler)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		io.WriteString(w, "ok\n")
@@ -102,7 +116,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: newServer(), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: newServer(live), ReadHeaderTimeout: 10 * time.Second}
 	out = &lockedWriter{w: out}
 	fmt.Fprintf(out, "netmap listening on http://%s\n", ln.Addr())
 	r := live.Registry()
