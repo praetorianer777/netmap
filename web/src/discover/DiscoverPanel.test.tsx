@@ -38,15 +38,33 @@ const staged: PendingImport = {
 	source: "discovery:snmp-lldp",
 	preview: {
 		nodes: [
-			{ action: "add", id: "router:a.lab", type: "router", layer: "physical" },
-			{ action: "add", id: "switch:b.lab", type: "switch", layer: "physical" },
+			{
+				action: "add",
+				id: "router:a.lab",
+				from: "a",
+				type: "router",
+				layer: "physical",
+				values: [],
+			},
+			{
+				action: "add",
+				id: "switch:b.lab",
+				from: "b",
+				type: "switch",
+				layer: "physical",
+				values: [],
+			},
 		],
 		links: [
 			{
 				action: "add",
 				id: "ethernet-link:0",
+				from: "l0",
 				type: "ethernet-link",
 				layer: "physical",
+				a: "router:a.lab",
+				b: "switch:b.lab",
+				values: [],
 			},
 		],
 		ridesOver: [],

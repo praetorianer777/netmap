@@ -24,9 +24,10 @@ types:
   - name: patch-panel
     kind: node
     layer: physical
-    identity: [label]
+    identity: [[label], [asset-tag]]
     attributes:
       - {name: label}
+      - {name: asset-tag}
   - name: cable
     kind: link
     layer: physical
@@ -37,9 +38,10 @@ types:
   - name: jumper
     kind: link
     layer: physical
-    identity: [label]
+    identity: [[label], [asset-tag]]
     attributes:
       - {name: label}
+      - {name: asset-tag}
 `
 
 func TestRequiredAttributeMissing(t *testing.T) {
