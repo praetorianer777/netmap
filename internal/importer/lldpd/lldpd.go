@@ -509,3 +509,7 @@ func (b *builder) addInterface(device, name, hwAttr, hw string) graph.ID {
 	})
 	return id
 }
+
+// Kind returns "neighbors": the importer reads the neighbour output of
+// lldpctl only.
+func (Importer) Kind([]byte) string { return "neighbors" }

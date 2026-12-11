@@ -83,8 +83,8 @@ func TestImportFromPasteAndUpload(t *testing.T) {
 
 	var uploaded importJSON
 	c.send(multipartRequest(t, "/imports", formPart{name: "file", fileName: "web01-link.json", value: linkSample}, formPart{name: "host", value: "web01"}), http.StatusCreated, &uploaded)
-	if uploaded.Importer != "iproute2" || uploaded.Source != "web01-link.json" {
-		t.Errorf("uploaded file = importer %q source %q, want detected iproute2 with the file name as source", uploaded.Importer, uploaded.Source)
+	if uploaded.Importer != "iproute2" || uploaded.Source != "importer:iproute2:web01:link" {
+		t.Errorf("uploaded file = importer %q source %q, want detected iproute2 with the source importer:iproute2:web01:link", uploaded.Importer, uploaded.Source)
 	}
 	confirm(uploaded)
 

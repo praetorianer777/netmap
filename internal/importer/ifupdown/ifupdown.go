@@ -538,3 +538,10 @@ func (b *builder) reaches(from, to graph.ID) bool {
 	}
 	return false
 }
+
+// Kind returns "interfaces": the importer reads interfaces files only.
+func (Importer) Kind([]byte) string { return "interfaces" }
+
+// ReadsConfigFiles marks the importer as an importer.FileImporter: a host
+// may have /etc/network/interfaces and files from interfaces.d.
+func (Importer) ReadsConfigFiles() {}

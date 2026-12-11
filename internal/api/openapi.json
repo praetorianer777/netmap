@@ -960,7 +960,7 @@
             "name": "source",
             "in": "query",
             "required": false,
-            "description": "Source recorded with every imported value. A form field source overrides it. Absent in both: the name of the uploaded file, if the input is one, else importer:<format>.",
+            "description": "Source recorded with every imported value. A form field source overrides it. Absent in both, it is importer:<format>:<host>:<kind>, derived from the importer, the host in lower case (- for an importer that takes none) and the kind of input, followed by :<network> when the import names a network other than default. The kind tells apart the outputs of ip -j link (link) and ip -j addr (addr, or addr4 and addr6 when only IPv4 or only IPv6 addresses are present); for netplan and ifupdown files it carries the file's base name, from the uploaded file or the field name, such as importer:netplan:web01:config/01-netcfg.yaml. A file name never makes the source on its own.",
             "schema": {
               "type": "string"
             }
@@ -979,6 +979,15 @@
             "in": "query",
             "required": false,
             "description": "Isolated network, such as a site or a customer, that every IP address and subnet of the input belongs to. A form field network overrides it. Leading and trailing blanks are ignored; absent or blank in both: default.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "Name of the configuration file the input is, such as 01-netcfg.yaml, for pasted text; a form field name overrides it, and so does an uploaded file's name. Only its base name is used, and only for configuration files of which one host may have several (netplan, ifupdown), to tell them apart in the source when no source is named.",
             "schema": {
               "type": "string"
             }
@@ -1002,7 +1011,7 @@
                   "file": {
                     "type": "string",
                     "contentMediaType": "application/octet-stream",
-                    "description": "The input as an uploaded file. Its file name is the source when neither the form nor the query names one. Leave out when text is given."
+                    "description": "The input as an uploaded file. For netplan and ifupdown files its base name is part of the source when no source is named. Leave out when text is given."
                   },
                   "text": {
                     "type": "string",
@@ -1023,6 +1032,10 @@
                   "network": {
                     "type": "string",
                     "description": "Isolated network every IP address and subnet of the input belongs to; overrides the query parameter network."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the configuration file the input is; overrides the query parameter name and the uploaded file's name."
                   }
                 }
               },
@@ -1055,6 +1068,10 @@
                   "network": {
                     "type": "string",
                     "description": "Isolated network every IP address and subnet of the input belongs to; overrides the query parameter network."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the configuration file the input is; overrides the query parameter name and the uploaded file's name."
                   }
                 },
                 "required": [
@@ -1293,7 +1310,7 @@
       "post": {
         "operationId": "startDiscovery",
         "summary": "Start a discovery run.",
-        "description": "Starts an SNMP LLDP discovery from the seed addresses in the background and answers at once. The run reads each device's LLDP neighbour table and follows the neighbours' management addresses up to hopLimit hops. Its progress and the devices it could not poll are read with GET on the URL in Location. When the run finds something, its result is staged as a pending import under /imports, which changes the graph only when it is confirmed. A run that is cancelled, fails or finds nothing stages nothing. Only one run goes at a time. The SNMP credentials are kept in memory for the run only: they are never saved, never logged and never returned. The body may hold at most 8 MiB (8388608 bytes).",
+        "description": "Starts an SNMP LLDP discovery from the seed addresses in the background and answers at once. The run reads each device's LLDP neighbour table and follows the neighbours' management addresses up to hopLimit hops. Its progress and the devices it could not poll are read with GET on the URL in Location. When the run finds something, its result is staged as a pending import under /imports, which changes the graph only when it is confirmed. The import's source is discovery:snmp-lldp: followed by the seeds, lower case, sorted and joined by commas, so runs from the same seeds share it. A run that is cancelled, fails or finds nothing stages nothing. Only one run goes at a time. The SNMP credentials are kept in memory for the run only: they are never saved, never logged and never returned. The body may hold at most 8 MiB (8388608 bytes).",
         "requestBody": {
           "required": true,
           "content": {

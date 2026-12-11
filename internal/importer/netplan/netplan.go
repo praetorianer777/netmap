@@ -327,3 +327,10 @@ func (b *builder) reaches(from, to graph.ID) bool {
 	}
 	return false
 }
+
+// Kind returns "config": the importer reads netplan configuration only.
+func (Importer) Kind([]byte) string { return "config" }
+
+// ReadsConfigFiles marks the importer as an importer.FileImporter: a host
+// may have several netplan files.
+func (Importer) ReadsConfigFiles() {}
