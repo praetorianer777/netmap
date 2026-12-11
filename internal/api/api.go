@@ -4,8 +4,8 @@
 // discards them, and where the map places each node. The embedded OpenAPI
 // document, served at Prefix+"/openapi.json", describes every route.
 //
-// The API has no authentication; whoever reaches the listen address can
-// read and change the graph.
+// Without RequireSignIn the API has no authentication; whoever reaches the
+// listen address can read and change the graph.
 package api
 
 import (
@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/praetorianer777/netmap/internal/auth"
 	"github.com/praetorianer777/netmap/internal/graph"
 	"github.com/praetorianer777/netmap/internal/importer"
 	"github.com/praetorianer777/netmap/internal/merge"
@@ -53,6 +54,9 @@ type route struct {
 // with the OpenAPI document.
 var routes = []route{
 	{http.MethodGet, "/openapi.json", (*Server).getOpenAPI},
+	{http.MethodPost, "/session", (*Server).postSession},
+	{http.MethodGet, "/session", (*Server).getSession},
+	{http.MethodDelete, "/session", (*Server).deleteSession},
 	{http.MethodGet, "/types", (*Server).getTypes},
 	{http.MethodGet, "/importers", (*Server).getImporters},
 	{http.MethodGet, "/graph", (*Server).getGraph},
@@ -94,7 +98,11 @@ type Server struct {
 
 	positions positions
 
-	mux *http.ServeMux
+	// auth is nil unless RequireSignIn was called.
+	auth *auth.Auth
+
+	mux     *http.ServeMux
+	handler http.Handler
 }
 
 // New returns a Server over an empty graph whose types live holds, reading
@@ -123,10 +131,11 @@ func NewForGraph(g *graph.Graph, live *types.Live, importers *importer.Registry,
 		s.mux.HandleFunc(rt.method+" "+Prefix+rt.path, func(w http.ResponseWriter, r *http.Request) { h(s, w, r) })
 	}
 	s.mux.HandleFunc("/", s.notRouted)
+	s.handler = s.mux
 	return s
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
 
 // notRouted answers in JSON what ServeMux would answer in text: 405 with
 // an Allow header when the path is routed for other methods, else 404.

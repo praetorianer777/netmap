@@ -3,7 +3,7 @@
   "info": {
     "title": "netmap API",
     "version": "1",
-    "description": "Reads and feeds netmap's multi-layer network graph. Every function of the web interface is available here. The API has no authentication: anyone who reaches the listen address can read and change the graph. Errors are JSON objects with an error message."
+    "description": "Reads and feeds netmap's multi-layer network graph. Every function of the web interface is available here. When netmap listens on the local machine only, the API has no authentication: anyone who can reach the listen address can read and change the graph. When it listens on an address other machines can reach, every operation but signing in (POST /session) answers 401 until the client signs in; signing in sets the HttpOnly cookie netmap_session, which later requests carry. Then a browser may send a request that changes something (any method but GET, HEAD and OPTIONS) only from netmap's own origin; from another origin it is refused with 403. Errors are JSON objects with an error message."
   },
   "servers": [
     {
@@ -22,6 +22,145 @@
               "application/json": {
                 "schema": {
                   "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/session": {
+      "post": {
+        "operationId": "signIn",
+        "summary": "Sign in.",
+        "description": "Checks a user's name and password and sets the session cookie netmap_session (HttpOnly, SameSite=Strict, path /api/, valid for 12 hours). Sessions live in memory: a restart signs everybody out. Users are added on the server with `netmap user add <name>`. After 5 failed sign-ins from one address within 15 minutes, further sign-ins from it are refused with 429 until the 15 minutes have passed. Answers without a session.",
+        "security": [
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; the response sets the session cookie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a JSON object with name and password.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The name or the password is wrong. The answer does not say which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Signing in is off because netmap listens on the local machine only.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address; the header Retry-After says after how many seconds to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The users file cannot be read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "getSession",
+        "summary": "Who is signed in.",
+        "description": "Tells whether sign-in is required and, when it is, the name of the signed-in user.",
+        "responses": {
+          "200": {
+            "description": "The session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "signOut",
+        "summary": "Sign out.",
+        "description": "Ends the session and clears the session cookie.",
+        "responses": {
+          "204": {
+            "description": "Signed out, or sign-in is not required."
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -44,6 +183,16 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -62,6 +211,16 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -77,6 +236,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Graph"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -106,6 +275,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Node"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -162,6 +341,16 @@
           },
           "400": {
             "description": "The body is not a placement or names no location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
             "content": {
               "application/json": {
                 "schema": {
@@ -229,6 +418,16 @@
               }
             }
           },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No link has this ID.",
             "content": {
@@ -254,6 +453,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Locations"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -287,6 +496,16 @@
           },
           "400": {
             "description": "The body is not a location, the name is empty or blank, or the level is missing or unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
             "content": {
               "application/json": {
                 "schema": {
@@ -385,6 +604,16 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -451,6 +680,16 @@
           },
           "400": {
             "description": "A layer is not one of the known layers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
             "content": {
               "application/json": {
                 "schema": {
@@ -580,6 +819,16 @@
               }
             }
           },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Several importers recognise the input equally well; name one with format.",
             "content": {
@@ -639,6 +888,16 @@
               }
             }
           },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No pending import has this ID; it may have been confirmed or discarded.",
             "content": {
@@ -668,6 +927,16 @@
         "responses": {
           "204": {
             "description": "Discarded."
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "404": {
             "description": "No pending import has this ID.",
@@ -700,6 +969,16 @@
         "responses": {
           "204": {
             "description": "Applied; the import is no longer pending."
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "404": {
             "description": "No pending import has this ID.",
@@ -749,6 +1028,16 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       },
@@ -772,6 +1061,16 @@
           },
           "400": {
             "description": "The body is not a positions document, or an entry lacks a node ID, x or y.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1580,7 +1879,56 @@
           "x",
           "y"
         ]
+      },
+      "SignIn": {
+        "type": "object",
+        "required": [
+          "name",
+          "password"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The user's name."
+          },
+          "password": {
+            "type": "string",
+            "description": "The user's password."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Session": {
+        "type": "object",
+        "required": [
+          "signInRequired"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The signed-in user; absent when sign-in is not required."
+          },
+          "signInRequired": {
+            "type": "boolean",
+            "description": "True when netmap listens on an address other machines can reach and every operation but signing in needs a session."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "netmap_session",
+        "description": "The session token POST /session sets. Required only when netmap listens on an address other than the local machine."
       }
     }
-  }
+  },
+  "security": [
+    {
+      "session": []
+    },
+    {}
+  ]
 }
