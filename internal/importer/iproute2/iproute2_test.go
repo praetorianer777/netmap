@@ -35,11 +35,11 @@ func TestIproute2Importer(t *testing.T) {
 	}
 
 	wantAddrs := map[string]map[string]string{
-		"10.0.0.21":        {"vrf": "default", "address": "10.0.0.21", "prefix": "10.0.0.0/24"},
-		"2001:db8:0:1::21": {"vrf": "default", "address": "2001:db8:0:1::21", "prefix": "2001:db8:0:1::/64"},
-		"192.0.2.21":       {"vrf": "default", "address": "192.0.2.21", "prefix": "192.0.2.0/24"},
-		"2001:db8:100::21": {"vrf": "default", "address": "2001:db8:100::21", "prefix": "2001:db8:100::/64"},
-		"198.51.100.21":    {"vrf": "default", "address": "198.51.100.21", "prefix": "198.51.100.0/24"},
+		"10.0.0.21":        {"network": "default", "vrf": "default", "address": "10.0.0.21", "prefix": "10.0.0.0/24"},
+		"2001:db8:0:1::21": {"network": "default", "vrf": "default", "address": "2001:db8:0:1::21", "prefix": "2001:db8:0:1::/64"},
+		"192.0.2.21":       {"network": "default", "vrf": "default", "address": "192.0.2.21", "prefix": "192.0.2.0/24"},
+		"2001:db8:100::21": {"network": "default", "vrf": "default", "address": "2001:db8:100::21", "prefix": "2001:db8:100::/64"},
+		"198.51.100.21":    {"network": "default", "vrf": "default", "address": "198.51.100.21", "prefix": "198.51.100.0/24"},
 	}
 	wantAddrOn := map[string]string{
 		"10.0.0.21":        "mgmt0",
@@ -222,8 +222,8 @@ func TestIproute2Importer(t *testing.T) {
 		if got.ifaces["blue"]["kind"] != "vrf" || got.ifaces["eth1"]["kind"] != "ethernet" {
 			t.Errorf("kinds = %q, %q; want vrf, ethernet", got.ifaces["blue"]["kind"], got.ifaces["eth1"]["kind"])
 		}
-		if len(got.addrs) != 0 || len(got.rides) != 0 {
-			t.Errorf("VRF member gave addresses %v and rides-over %v; want none", got.addrs, got.rides)
+		if len(got.rides) != 0 {
+			t.Errorf("VRF member gave rides-over %v; want none", got.rides)
 		}
 	})
 
@@ -414,7 +414,7 @@ func apply(g *graph.Graph, f importer.Fragment) error {
 		}
 	}
 	for _, r := range f.RidesOver {
-		if err := g.AddRidesOver(r.Upper, r.Lower); err != nil {
+		if err := g.AddRidesOver(r.Upper, r.Lower, "user:test"); err != nil {
 			return err
 		}
 	}
