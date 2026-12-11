@@ -190,8 +190,13 @@ func TestImportErrors(t *testing.T) {
 
 	var amb ambiguousJSON
 	c.do(http.MethodPost, "/imports", "anything", http.StatusConflict, &amb)
-	if !slices.Equal(amb.Candidates, []string{"a", "b"}) {
-		t.Errorf("candidates = %v, want [a b]", amb.Candidates)
+	if !slices.Equal(amb.Candidates, []string{"a", "b"}) || amb.Code != codeImporterNeeded {
+		t.Errorf("candidates = %v, code %q; want [a b], %q", amb.Candidates, amb.Code, codeImporterNeeded)
+	}
+	var chosen importJSON
+	c.do(http.MethodPost, "/imports?format=b", "anything", http.StatusCreated, &chosen)
+	if chosen.Importer != "b" {
+		t.Errorf("importer after choosing b = %q", chosen.Importer)
 	}
 	c.do(http.MethodPost, "/imports?format=nope", "anything", http.StatusBadRequest, nil)
 	c.do(http.MethodPost, "/imports?format=bad-type", "anything", http.StatusUnprocessableEntity, nil)
