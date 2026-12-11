@@ -123,6 +123,86 @@
         }
       }
     },
+    "/nodes/{id}/location": {
+      "put": {
+        "operationId": "placeNode",
+        "summary": "Place a node in a location or move it to another one.",
+        "description": "A node is in at most one location, so placing a placed node moves it. Placing it where it already is changes nothing. The change is recorded in the graph's history. The body may hold at most 8 MiB (8388608 bytes).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Node ID. Graph IDs may contain a slash, which must be sent percent-encoded as %2F.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Placement"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The node, with its new location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Node"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a placement or names no location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No node has this ID, or the location does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 8 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The node was placed but the change could not be saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/links/{id}": {
       "get": {
         "operationId": "getLink",
@@ -174,6 +254,83 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Locations"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createLocation",
+        "summary": "Create a location.",
+        "description": "Creates a location with a name, a level and, for every level below region, a parent exactly one level above it: a site in a region, a building in a site, a room in a building, a rack in a room. The server derives the ID from the name (lower-case letters and digits joined by hyphens, with -2, -3 and so on appended when the ID is taken); the ID does not change afterwards. The change is recorded in the graph's history. The body may hold at most 8 MiB (8388608 bytes).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLocation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Location"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a location, the name is empty or blank, or the level is missing or unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The parent is not a location.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The parent does not fit the level: a region with a parent, another level without one, or a parent that is not exactly one level above.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 8 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The location was created but could not be saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -973,6 +1130,10 @@
           "id": {
             "type": "string"
           },
+          "name": {
+            "type": "string",
+            "description": "What people call the location, such as \"Frankfurt 1\". Absent for locations created before locations had names."
+          },
           "level": {
             "$ref": "#/components/schemas/Level"
           },
@@ -984,6 +1145,42 @@
         "required": [
           "id",
           "level"
+        ]
+      },
+      "NewLocation": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A location to create.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What people call the location; must not be blank. Leading and trailing white space is removed."
+          },
+          "level": {
+            "$ref": "#/components/schemas/Level"
+          },
+          "parent": {
+            "type": "string",
+            "description": "ID of the location one level above; leave it out for a region."
+          }
+        },
+        "required": [
+          "name",
+          "level"
+        ]
+      },
+      "Placement": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The location to place a node in.",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "ID of the location. See GET /locations."
+          }
+        },
+        "required": [
+          "location"
         ]
       },
       "Level": {

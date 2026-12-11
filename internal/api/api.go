@@ -59,6 +59,8 @@ var routes = []route{
 	{http.MethodGet, "/nodes/{id}", (*Server).getNode},
 	{http.MethodGet, "/links/{id}", (*Server).getLink},
 	{http.MethodGet, "/locations", (*Server).getLocations},
+	{http.MethodPost, "/locations", (*Server).postLocation},
+	{http.MethodPut, "/nodes/{id}/location", (*Server).putNodeLocation},
 	{http.MethodGet, "/changes", (*Server).getChanges},
 	{http.MethodGet, "/drift", (*Server).getDrift},
 	{http.MethodPost, "/imports", (*Server).postImport},
@@ -81,8 +83,8 @@ type Server struct {
 	live      *types.Live
 	importers *importer.Registry
 	pending   *merge.Pending
-	// save makes the changes of a confirmed import durable; nil when the
-	// graph is held in memory only.
+	// save makes the changes of a confirmed import, a new location or a
+	// placement durable; nil when the graph is held in memory only.
 	save func() error
 
 	// formats maps a pending import's ID to the importer that read it,
@@ -103,8 +105,9 @@ func New(live *types.Live, importers *importer.Registry) *Server {
 
 // NewForGraph returns a Server over g, which must accept the types live
 // holds and must not be used elsewhere while the Server serves. After each
-// confirmed import it calls save, unless save is nil, and answers 500 when
-// save fails: the import is then applied but not saved.
+// confirmed import, created location and placed node it calls save, unless
+// save is nil, and answers 500 when save fails: the change is then applied
+// but not saved.
 func NewForGraph(g *graph.Graph, live *types.Live, importers *importer.Registry, save func() error) *Server {
 	s := &Server{
 		g:         g,
@@ -312,15 +315,20 @@ type locationsJSON struct {
 
 type locationJSON struct {
 	ID     graph.ID    `json:"id"`
+	Name   string      `json:"name,omitempty"`
 	Level  graph.Level `json:"level"`
 	Parent graph.ID    `json:"parent,omitempty"`
+}
+
+func locationOf(l graph.Location) locationJSON {
+	return locationJSON{l.ID, l.Name, l.Level, l.Parent}
 }
 
 func (s *Server) getLocations(w http.ResponseWriter, _ *http.Request) {
 	out := locationsJSON{Locations: []locationJSON{}}
 	s.mu.RLock()
 	for _, l := range s.g.Locations() {
-		out.Locations = append(out.Locations, locationJSON{l.ID, l.Level, l.Parent})
+		out.Locations = append(out.Locations, locationOf(l))
 	}
 	s.mu.RUnlock()
 	writeJSON(w, http.StatusOK, out)

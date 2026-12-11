@@ -24,7 +24,8 @@
 //	          state for value-removed
 //	attrs     list of attr objects: the initial values of node-added and
 //	          link-added
-//	location  {"id","level","parent"} for location-added
+//	location  {"id","name","level","parent"} for location-added; name is
+//	          optional, since files written before it existed lack it
 //	place     location for node-placed
 //
 // Empty fields are left out. A store refuses to open a file with a line of
@@ -239,6 +240,7 @@ type attrJSON struct {
 
 type locationJSON struct {
 	ID     graph.ID    `json:"id"`
+	Name   string      `json:"name,omitempty"`
 	Level  graph.Level `json:"level"`
 	Parent graph.ID    `json:"parent,omitempty"`
 }
@@ -268,7 +270,7 @@ func encode(r graph.Record) ([]byte, error) {
 	case graph.RecordValueSet, graph.RecordValueRemoved:
 		j.Attr = &attrJSON{r.Attr.Name, r.Attr.State, r.Attr.Value, r.Attr.Source}
 	case graph.RecordLocationAdded:
-		j.Location = &locationJSON{r.Location.ID, r.Location.Level, r.Location.Parent}
+		j.Location = &locationJSON{r.Location.ID, r.Location.Name, r.Location.Level, r.Location.Parent}
 	}
 	for _, a := range r.Attrs {
 		j.Attrs = append(j.Attrs, attrJSON{a.Name, a.State, a.Value, a.Source})
@@ -313,7 +315,7 @@ func decode(line []byte) (graph.Record, error) {
 		r.Attrs = append(r.Attrs, graph.AttrValue{Name: a.Name, State: a.State, Value: a.Value, Source: a.Source})
 	}
 	if j.Location != nil {
-		r.Location = graph.Location{ID: j.Location.ID, Level: j.Location.Level, Parent: j.Location.Parent}
+		r.Location = graph.Location{ID: j.Location.ID, Name: j.Location.Name, Level: j.Location.Level, Parent: j.Location.Parent}
 	}
 	return r, nil
 }

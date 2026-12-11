@@ -43,7 +43,10 @@ func (l Level) Valid() bool { return slices.Contains(levels, l) }
 // Location is a place where nodes stand. Locations have their own
 // namespace: a location may carry the same ID as a node or link.
 type Location struct {
-	ID    ID
+	ID ID
+	// Name is what people call the location, such as "Frankfurt 1". It
+	// may be empty: locations recorded before names existed have none.
+	Name  string
 	Level Level
 	// Parent is the location one level above, such as the site of a
 	// building. A region has no parent.
