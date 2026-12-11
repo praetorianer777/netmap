@@ -16,4 +16,9 @@ types:
       - name: name
         description: Name of the workload in its namespace.
         required: true
+      - name: replicas
+        description: Number of pods the workload asks for; for a DaemonSet the number of nodes it should run on, for a pod without a controller 1.
+        type: integer
+      - name: pod-ips
+        description: Addresses of the workload's running pods, sorted and separated by ", ".
     identity: [cluster, namespace, kind, name]

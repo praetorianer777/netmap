@@ -16,6 +16,8 @@
 // of kind Pod. Pods of Jobs, pods of controllers the importer does not
 // know and pods that have finished are left out. ReplicaSets become no
 // elements either.
+// A workload carries its replica count and the addresses of its pods,
+// sorted, so that neither changes when pods are only replaced.
 //
 // Other kinds in the list, such as Jobs, CronJobs, Secrets and ConfigMaps,
 // are ignored.
@@ -32,7 +34,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/praetorianer777/netmap/internal/graph"
@@ -139,13 +144,53 @@ type node struct {
 
 type workload struct {
 	Metadata objectMeta `json:"metadata"`
+	Spec     struct {
+		Replicas *int64 `json:"replicas"`
+	} `json:"spec"`
+	Status struct {
+		DesiredNumberScheduled *int64 `json:"desiredNumberScheduled"`
+	} `json:"status"`
 }
 
 type pod struct {
 	Metadata objectMeta `json:"metadata"`
 	Status   struct {
-		Phase string `json:"phase"`
+		Phase  string `json:"phase"`
+		PodIP  string `json:"podIP"`
+		PodIPs []struct {
+			IP string `json:"ip"`
+		} `json:"podIPs"`
 	} `json:"status"`
+}
+
+func (p pod) ips() []string {
+	if len(p.Status.PodIPs) == 0 && p.Status.PodIP != "" {
+		return []string{p.Status.PodIP}
+	}
+	var out []string
+	for _, ip := range p.Status.PodIPs {
+		if ip.IP != "" {
+			out = append(out, ip.IP)
+		}
+	}
+	return out
+}
+
+// replicas is the number of pods the workload asks for: spec.replicas,
+// which the API server defaults to 1, for a Deployment or StatefulSet, and
+// the number of nodes it should run on for a DaemonSet.
+func (w *workload) replicas(kind string) (int64, bool) {
+	switch {
+	case w == nil:
+		return 0, false
+	case kind == KindDaemonSet && w.Status.DesiredNumberScheduled != nil:
+		return *w.Status.DesiredNumberScheduled, true
+	case kind == KindDaemonSet:
+		return 0, false
+	case w.Spec.Replicas != nil:
+		return *w.Spec.Replicas, true
+	}
+	return 1, true
 }
 
 type service struct {
@@ -328,32 +373,36 @@ func (b *builder) build(c *cluster) {
 		})
 	}
 
-	keys := map[workloadKey]bool{}
+	pods := map[workloadKey][]pod{}
 	for k := range c.workloads {
-		keys[k] = true
+		pods[k] = nil
 	}
 	for _, p := range c.pods {
 		if p.Status.Phase == "Succeeded" || p.Status.Phase == "Failed" {
 			continue
 		}
 		if k, ok := c.workloadOf(p); ok {
-			keys[k] = true
+			pods[k] = append(pods[k], p)
 		}
 	}
-	sorted := make([]workloadKey, 0, len(keys))
-	for k := range keys {
-		sorted = append(sorted, k)
-	}
-	slices.SortFunc(sorted, compareKeys)
-	for _, k := range sorted {
+	for _, k := range slices.SortedFunc(maps.Keys(pods), compareKeys) {
+		attrs := []graph.AttrValue{
+			b.value("cluster", b.cluster),
+			b.value("namespace", k.namespace),
+			b.value("kind", k.kind),
+			b.value("name", k.name),
+		}
+		if k.kind == KindPod {
+			attrs = append(attrs, b.value("replicas", "1"))
+		} else if n, ok := c.workloads[k].replicas(k.kind); ok {
+			attrs = append(attrs, b.value("replicas", strconv.FormatInt(n, 10)))
+		}
+		if ips := podIPs(pods[k]); ips != "" {
+			attrs = append(attrs, b.value("pod-ips", ips))
+		}
 		b.add(importer.NodeEntry{
-			Node: graph.Node{ID: k.id(), Type: "k8s-workload", Layer: graph.Overlay},
-			Attrs: []graph.AttrValue{
-				b.value("cluster", b.cluster),
-				b.value("namespace", k.namespace),
-				b.value("kind", k.kind),
-				b.value("name", k.name),
-			},
+			Node:  graph.Node{ID: k.id(), Type: "k8s-workload", Layer: graph.Overlay},
+			Attrs: attrs,
 		})
 	}
 
@@ -364,6 +413,32 @@ func (b *builder) build(c *cluster) {
 		b.namespaced("k8s-ingress", in.Metadata)
 	}
 }
+
+// podIPs lists the addresses of pods sorted and without repeats, so that
+// the value does not change when pods only change names or order.
+func podIPs(pods []pod) string {
+	var addrs []netip.Addr
+	var other []string
+	for _, p := range pods {
+		for _, ip := range p.ips() {
+			if a, err := netip.ParseAddr(ip); err == nil {
+				addrs = append(addrs, a)
+			} else {
+				other = append(other, ip)
+			}
+		}
+	}
+	slices.SortFunc(addrs, netip.Addr.Compare)
+	slices.Sort(other)
+	out := make([]string, 0, len(addrs)+len(other))
+	for _, a := range slices.Compact(addrs) {
+		out = append(out, a.String())
+	}
+	return strings.Join(append(out, slices.Compact(other)...), listSep)
+}
+
+// listSep separates the entries of an attribute that holds a list.
+const listSep = ", "
 
 func (b *builder) namespaced(typ string, m objectMeta) {
 	b.add(importer.NodeEntry{
