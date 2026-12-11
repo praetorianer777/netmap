@@ -447,7 +447,7 @@ func (c *computer) checkAttrs(from graph.ID, t types.Type, attrs []graph.AttrVal
 		if !ok {
 			return fmt.Errorf("attribute %q of fragment element %q: %w: type %q does not declare it", a.Name, from, graph.ErrUndeclaredAttribute, t.Name)
 		}
-		if err := check(a.Value); err != nil {
+		if err := check(a.Value); err != nil && a.State == graph.Intended {
 			return fmt.Errorf("attribute %q of fragment element %q: %w: %w", a.Name, from, graph.ErrInvalidValue, err)
 		}
 		k := graph.AttrValue{Name: a.Name, State: a.State}
@@ -462,6 +462,9 @@ func (c *computer) checkAttrs(from graph.ID, t types.Type, attrs []graph.AttrVal
 func (c *computer) checkNew(from graph.ID, t types.Type, layer graph.Layer, attrs []graph.AttrValue) error {
 	if !layer.Valid() {
 		return fmt.Errorf("fragment element %q: %w: %q", from, graph.ErrInvalidLayer, layer)
+	}
+	if layer != t.Layer {
+		return fmt.Errorf("fragment element %q: %w: on %s, type %q is on %s", from, graph.ErrLayerMismatch, layer, t.Name, t.Layer)
 	}
 	return c.checkRequired(from, "", t, attrs)
 }

@@ -8,13 +8,16 @@ export type ImportInput = { text: string } | { file: File };
 
 /**
  * An error answer of the API. code names errors a program acts on, such as
- * host_needed for an input that does not name its host.
+ * host_needed for an input that does not name its host, or importer_needed
+ * for an input that several importers recognise equally well; candidates
+ * then names those importers.
  */
 export class ApiError extends Error {
 	constructor(
 		message: string,
 		readonly status: number,
 		readonly code?: string,
+		readonly candidates?: string[],
 	) {
 		super(message);
 		this.name = "ApiError";
@@ -26,29 +29,43 @@ const url = "/api/v1/imports";
 async function apiError(res: Response, what: string): Promise<ApiError> {
 	let message = `${what}: ${res.status} ${res.statusText}`;
 	let code: string | undefined;
+	let candidates: string[] | undefined;
 	try {
-		const body = (await res.json()) as { error?: unknown; code?: unknown };
+		const body = (await res.json()) as {
+			error?: unknown;
+			code?: unknown;
+			candidates?: unknown;
+		};
 		if (typeof body.error === "string") {
 			message = body.error;
 		}
 		if (typeof body.code === "string") {
 			code = body.code;
 		}
+		if (
+			Array.isArray(body.candidates) &&
+			body.candidates.every((c) => typeof c === "string")
+		) {
+			candidates = body.candidates;
+		}
 	} catch {
 		// A body that is no JSON leaves the status line as the message.
 	}
-	return new ApiError(message, res.status, code);
+	return new ApiError(message, res.status, code, candidates);
 }
 
 /**
  * Posts an input as a multipart form and returns the staged import. host is
- * sent only when it is not blank, and so is network, the isolated network
- * every IP address and subnet of the input belongs to; the API uses
- * "default" without one. Throws an ApiError when the API refuses the input.
+ * sent only when it is not blank, and format, the name of the importer to
+ * read the input with, only when given. network, the isolated network every
+ * IP address and subnet of the input belongs to, is sent only when it is not
+ * blank; the API uses "default" without one. Throws an ApiError when the API
+ * refuses the input.
  */
 export async function stageImport(
 	input: ImportInput,
 	host?: string,
+	format?: string,
 	network?: string,
 ): Promise<StagedImport> {
 	const form = new FormData();
@@ -59,6 +76,9 @@ export async function stageImport(
 	}
 	if (host !== undefined && host.trim() !== "") {
 		form.append("host", host.trim());
+	}
+	if (format !== undefined && format !== "") {
+		form.append("format", format);
 	}
 	if (network !== undefined && network.trim() !== "") {
 		form.append("network", network.trim());

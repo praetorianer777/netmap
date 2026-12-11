@@ -19,8 +19,10 @@ interface Props {
  * lists every change its preview holds and lets the user confirm or discard
  * it; the graph changes only on Confirm. When the API answers that the input
  * does not name its host, the form asks for the host's name and posts the
- * input again with it. An optional network field names the isolated
- * network, such as a site or customer, that the input's addresses belong to.
+ * input again with it. When several importers recognise the input equally
+ * well, the form names them all and posts the input again with the one the
+ * user chooses. An optional network field names the isolated network, such
+ * as a site or customer, that the input's addresses belong to.
  */
 export function ImportForm({ onConfirmed }: Props) {
 	const ids = useId();
@@ -29,11 +31,14 @@ export function ImportForm({ onConfirmed }: Props) {
 	const [askHost, setAskHost] = useState(false);
 	const [host, setHost] = useState("");
 	const [network, setNetwork] = useState("");
+	const [candidates, setCandidates] = useState<string[]>([]);
+	const [format, setFormat] = useState("");
 	const [staged, setStaged] = useState<StagedImport>();
 	const [error, setError] = useState<string>();
 	const [busy, setBusy] = useState(false);
 	const fileRef = useRef<HTMLInputElement>(null);
 	const hostRef = useRef<HTMLInputElement>(null);
+	const formatRef = useRef<HTMLFieldSetElement>(null);
 
 	const reset = () => {
 		setText("");
@@ -41,6 +46,8 @@ export function ImportForm({ onConfirmed }: Props) {
 		setAskHost(false);
 		setHost("");
 		setNetwork("");
+		setCandidates([]);
+		setFormat("");
 		setStaged(undefined);
 		if (fileRef.current) {
 			fileRef.current.value = "";
@@ -58,6 +65,11 @@ export function ImportForm({ onConfirmed }: Props) {
 			setError("Paste an input or choose a file.");
 			return;
 		}
+		if (candidates.length > 0 && format === "") {
+			setError("Choose the importer that reads this input.");
+			formatRef.current?.querySelector("input")?.focus();
+			return;
+		}
 		if (askHost && host.trim() === "") {
 			setError("Enter the name of the host this input describes.");
 			hostRef.current?.focus();
@@ -66,9 +78,30 @@ export function ImportForm({ onConfirmed }: Props) {
 		setBusy(true);
 		setError(undefined);
 		try {
-			setStaged(await stageImport(input, askHost ? host : undefined, network));
+			setStaged(
+				await stageImport(
+					input,
+					askHost ? host : undefined,
+					format,
+					network,
+				),
+			);
 		} catch (err) {
-			if (err instanceof ApiError && err.code === "host_needed") {
+			if (
+				err instanceof ApiError &&
+				err.code === "importer_needed" &&
+				err.candidates !== undefined &&
+				err.candidates.length > 0
+			) {
+				setCandidates(err.candidates);
+				setFormat("");
+				setError(
+					`Several importers recognise this input equally well: ${err.candidates.join(", ")}. Choose one and import again.`,
+				);
+				queueMicrotask(() =>
+					formatRef.current?.querySelector("input")?.focus(),
+				);
+			} else if (err instanceof ApiError && err.code === "host_needed") {
 				setAskHost(true);
 				setError(
 					"This input does not name its host. Enter the host's name and import again.",
@@ -176,6 +209,23 @@ export function ImportForm({ onConfirmed }: Props) {
 				placeholder="default"
 				className="rounded border border-slate-300 p-1"
 			/>
+			{candidates.length > 0 && (
+				<fieldset ref={formatRef} className="flex flex-col gap-1">
+					<legend>Importer</legend>
+					{candidates.map((name) => (
+						<label key={name} className="flex items-center gap-1">
+							<input
+								type="radio"
+								name={`${ids}-format`}
+								value={name}
+								checked={format === name}
+								onChange={() => setFormat(name)}
+							/>
+							{name}
+						</label>
+					))}
+				</fieldset>
+			)}
 			{askHost && (
 				<>
 					<label htmlFor={`${ids}-host`}>Host name</label>

@@ -35,6 +35,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -43,7 +46,7 @@
       "post": {
         "operationId": "signIn",
         "summary": "Sign in.",
-        "description": "Checks a user's name and password and sets the session cookie netmap_session (HttpOnly, SameSite=Strict, path /api/, valid for 12 hours). Sessions live in memory: a restart signs everybody out. Users are added on the server with `netmap user add <name>`. After 5 failed sign-ins from one address within 15 minutes, further sign-ins from it are refused with 429 until the 15 minutes have passed. Answers without a session.",
+        "description": "Checks a user's name and password and sets the session cookie netmap_session (HttpOnly, SameSite=Strict, Secure when netmap serves HTTPS, path /api/, valid for 12 hours). Sessions live in memory: a restart signs everybody out. Users are added on the server with `netmap user add <name>`. After 5 failed sign-ins from one address within 15 minutes, further sign-ins from it are refused with 429 until the 15 minutes have passed. Answers without a session.",
         "security": [
           {}
         ],
@@ -98,6 +101,9 @@
               }
             }
           },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
           "429": {
             "description": "Too many failed sign-ins from this address; the header Retry-After says after how many seconds to try again.",
             "content": {
@@ -144,6 +150,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       },
@@ -164,6 +173,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -193,6 +205,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -221,6 +236,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -249,6 +267,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -298,6 +319,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -370,14 +394,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than 8 MiB.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "500": {
             "description": "The node was placed but the change could not be saved.",
@@ -437,6 +454,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -466,6 +486,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       },
@@ -535,14 +558,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than 8 MiB.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "500": {
             "description": "The location was created but could not be saved.",
@@ -614,6 +630,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -622,7 +641,7 @@
       "get": {
         "operationId": "getDrift",
         "summary": "Attributes whose intended and observed values differ, optionally narrowed to some elements, layers or attributes.",
-        "description": "Lists every attribute of a node or link that has both an intended and an observed value that do not denote the same value of the attribute's value type, ordered by element id and then attribute name. Each of the parameters element, layer and attr may be given several times. Several values of one parameter widen the list (OR); different parameters narrow it (AND): layer=l2&layer=l3&attr=mtu lists MTU drift of elements on l2 or l3. Without parameters all drift is listed. An element id or attribute name the graph does not hold matches nothing.",
+        "description": "Lists every attribute of a node or link that has both an intended and an observed value that do not denote the same value of the attribute's value type, and every attribute whose observed value is malformed, with or without an intended value, ordered by element id and then attribute name. Each of the parameters element, layer and attr may be given several times. Several values of one parameter widen the list (OR); different parameters narrow it (AND): layer=l2&layer=l3&attr=mtu lists MTU drift of elements on l2 or l3. Without parameters all drift is listed. An element id or attribute name the graph does not hold matches nothing.",
         "parameters": [
           {
             "name": "element",
@@ -697,6 +716,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -864,7 +886,7 @@
             }
           },
           "409": {
-            "description": "Several importers recognise the input equally well; name one with format.",
+            "description": "Several importers recognise the input equally well, so netmap picks none by itself. The code is importer_needed and candidates names the tied importers: let the user choose one and post the input again with it as format.",
             "content": {
               "application/json": {
                 "schema": {
@@ -874,14 +896,7 @@
             }
           },
           "413": {
-            "description": "The request body is larger than 8 MiB.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "422": {
             "description": "The input cannot be imported as it stands. With the code host_needed the input does not name its host and the request gave none: post it again with host. With the code host_mismatch the input names a different host than host. With the code host_not_taken the format reads its host from the input and takes no host. Without a code the input cannot be merged into the graph, for example because an element matches several graph elements.",
@@ -941,6 +956,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       },
@@ -981,6 +999,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -1025,7 +1046,7 @@
             }
           },
           "409": {
-            "description": "The graph or the types changed since the preview, so nothing was applied and the import is no longer pending. Post the input again for a fresh preview.",
+            "description": "The graph or the types changed since the preview, so nothing was applied and the import is no longer pending. The code is preview_outdated. Post the input again for a fresh preview.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1033,6 +1054,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "500": {
             "description": "Applying failed part way, or the import was applied but could not be saved to the history on disk.",
@@ -1112,14 +1136,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than 8 MiB.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -1169,6 +1186,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       },
@@ -1227,6 +1247,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -1256,6 +1279,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       },
@@ -1298,14 +1324,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than 8 MiB.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "500": {
             "description": "The positions could not be saved; none of them was stored.",
@@ -1336,7 +1355,8 @@
             "enum": [
               "host_needed",
               "host_mismatch",
-              "host_not_taken"
+              "host_not_taken",
+              "preview_outdated"
             ],
             "description": "Names the error for a program to act on. Absent for most errors."
           }
@@ -1353,6 +1373,13 @@
             "type": "string",
             "description": "What went wrong, for a person to read."
           },
+          "code": {
+            "type": "string",
+            "enum": [
+              "importer_needed"
+            ],
+            "description": "Names the error for a program to act on."
+          },
           "candidates": {
             "type": "array",
             "items": {
@@ -1363,6 +1390,7 @@
         },
         "required": [
           "error",
+          "code",
           "candidates"
         ]
       },
@@ -1751,6 +1779,10 @@
             "type": "string",
             "format": "date-time",
             "description": "When the graph stored the value."
+          },
+          "malformed": {
+            "type": "string",
+            "description": "Why the value does not match the value type its attribute declares; absent when it matches. Observed values are kept even when malformed; intended values are refused."
           }
         },
         "required": [
@@ -2027,7 +2059,7 @@
       "Drift": {
         "type": "object",
         "additionalProperties": false,
-        "description": "An attribute whose intended value differs from its observed value.",
+        "description": "An attribute whose intended value differs from its observed value, or whose observed value is malformed.",
         "properties": {
           "id": {
             "type": "string",
@@ -2038,7 +2070,8 @@
             "description": "The attribute name."
           },
           "intended": {
-            "$ref": "#/components/schemas/DatedValue"
+            "$ref": "#/components/schemas/DatedValue",
+            "description": "Absent when a malformed observed value has no intended value beside it."
           },
           "observed": {
             "$ref": "#/components/schemas/DatedValue"
@@ -2047,7 +2080,6 @@
         "required": [
           "id",
           "name",
-          "intended",
           "observed"
         ]
       },
@@ -2066,6 +2098,10 @@
             "type": "string",
             "format": "date-time",
             "description": "When the graph stored the value."
+          },
+          "malformed": {
+            "type": "string",
+            "description": "Why the value does not match the value type its attribute declares; absent when it matches. Observed values are kept even when malformed; intended values are refused."
           }
         },
         "required": [
@@ -2327,6 +2363,18 @@
           }
         },
         "additionalProperties": false
+      }
+    },
+    "responses": {
+      "PayloadTooLarge": {
+        "description": "The request body is larger than 8 MiB. Nothing was read or changed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
       }
     },
     "securitySchemes": {
