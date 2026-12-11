@@ -119,4 +119,15 @@ func TestTrustedSourceAppliesWithoutConfirmation(t *testing.T) {
 	if again.Applied {
 		t.Error("import applied after the source was unmarked")
 	}
+
+	c.do(http.MethodPut, "/auto-apply", `{"sources": ["importer:netplan:web03:config"]}`, http.StatusNoContent, nil)
+	var web03, web04 importJSON
+	c.send(multipartRequest(t, "/imports", formPart{name: "file", fileName: "01-netcfg.yaml", value: twoNICs}, formPart{name: "host", value: "web03"}), http.StatusOK, &web03)
+	if !web03.Applied || web03.Source != "importer:netplan:web03:config" {
+		t.Errorf("upload for web03 = applied %v from %q; want applied from the marked importer:netplan:web03:config", web03.Applied, web03.Source)
+	}
+	c.send(multipartRequest(t, "/imports", formPart{name: "file", fileName: "01-netcfg.yaml", value: twoNICs}, formPart{name: "host", value: "web04"}), http.StatusCreated, &web04)
+	if web04.Applied {
+		t.Error("upload for web04 under the file name of web03's applied without confirmation")
+	}
 }
