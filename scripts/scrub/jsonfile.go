@@ -196,7 +196,7 @@ func (n *jnode) strOf(key string) string {
 }
 
 var (
-	hostKeys      = map[string]bool{"sysname": true, "hostname": true, "nodename": true, "host": true}
+	hostKeys      = map[string]bool{"sysname": true, "hostname": true, "nodename": true, "host": true, "hosts": true, "hostnames": true}
 	descKeys      = map[string]bool{"descr": true, "description": true, "sysdescr": true, "ifalias": true, "alias": true, "portdescr": true, "comment": true}
 	serialKeys    = map[string]bool{"serial": true, "serialnumber": true, "serialnum": true, "asset": true, "assetid": true}
 	contactKeys   = map[string]bool{"contact": true, "syscontact": true}
@@ -204,6 +204,10 @@ var (
 	labelParents  = map[string]bool{"labels": true, "matchLabels": true, "nodeSelector": true, "selector": true}
 	chassisFields = map[string]bool{"id": true, "descr": true, "mgmt-ip": true, "mgmt-iface": true, "capability": true, "name": true, "ttl": true}
 	dropMetadata  = map[string]bool{"annotations": true, "managedFields": true}
+	// Kubernetes sets these labels to object names or hashes in names, so
+	// they are scrubbed like names to keep pointing at their objects.
+	nameLabels = map[string]bool{"kubernetes.io/service-name": true, "statefulset.kubernetes.io/pod-name": true,
+		"kubernetes.io/metadata.name": true, "pod-template-hash": true, "controller-revision-hash": true}
 )
 
 func versionish(nk string) bool {
@@ -324,7 +328,11 @@ func (m *Mapper) scrubJSON(n *jnode, path []string) {
 			case !labelParents[last(path, 0)]:
 				if r, ok := m.mapWhole(k, false); ok {
 					n.keys[i] = r
+					continue
 				}
+				fallthrough
+			default:
+				n.keys[i] = m.replaceHosts(k)
 			}
 		}
 	case 'a':
@@ -344,6 +352,9 @@ func (m *Mapper) scrubJSONString(path []string, s string) string {
 	if labelParents[parent] || last(path, 0) == "values" && has(path, "matchExpressions") {
 		if m.isHost(s) {
 			return m.MapHost(s)
+		}
+		if nameLabels[last(path, 0)] {
+			return m.scrubText(s, true)
 		}
 		if r, ok := m.mapWhole(s, true); ok {
 			return r
