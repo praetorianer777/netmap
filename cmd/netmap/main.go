@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -50,6 +51,8 @@ type config struct {
 	// fresh install.
 	typesDirSet bool
 	dataDir     string
+	tlsCert     string
+	tlsKey      string
 	showVersion bool
 }
 
@@ -75,6 +78,8 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	fs.StringVar(&cfg.listen, "listen", defaultListen, "address to serve the web interface on")
 	fs.StringVar(&cfg.typesDir, "types-dir", "", "folder of user type definitions, reloaded on change (default $"+typesDirEnv+", else "+defaultTypesDir+")")
 	fs.StringVar(&cfg.dataDir, "data-dir", "", "folder the graph and its history are kept in, created if missing (default $"+dataDirEnv+", else "+defaultDataDir+")")
+	fs.StringVar(&cfg.tlsCert, "tls-cert", "", "PEM certificate file, chain included; with --tls-key netmap serves HTTPS only")
+	fs.StringVar(&cfg.tlsKey, "tls-key", "", "PEM private key file of --tls-cert")
 	fs.BoolVar(&cfg.showVersion, "version", false, "print the version and exit")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
@@ -99,6 +104,9 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	}
 	if fs.NArg() > 0 {
 		return config{}, fmt.Errorf("unexpected arguments: %v", fs.Args())
+	}
+	if (cfg.tlsCert == "") != (cfg.tlsKey == "") {
+		return config{}, errors.New("--tls-cert and --tls-key go together")
 	}
 	return cfg, nil
 }
@@ -159,6 +167,14 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		_, err := fmt.Fprintln(stdout, versionString())
 		return err
 	}
+	var tlsConfig *tls.Config
+	if cfg.tlsCert != "" {
+		cert, err := tls.LoadX509KeyPair(cfg.tlsCert, cfg.tlsKey)
+		if err != nil {
+			return fmt.Errorf("TLS certificate: %w", err)
+		}
+		tlsConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	}
 	live, err := openTypes(cfg)
 	if err != nil {
 		return err
@@ -184,8 +200,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	handler, apiServer := newServerAPI(live, st, signIn)
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	fmt.Fprintf(out, "netmap listening on http://%s\n", ln.Addr())
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, TLSConfig: tlsConfig}
+	scheme := "http"
+	if tlsConfig != nil {
+		scheme = "https"
+	}
+	fmt.Fprintf(out, "netmap listening on %s://%s\n", scheme, ln.Addr())
 	if signIn != nil {
 		fmt.Fprintf(out, "netmap: other machines can reach %s; sign-in required, users in %s\n", ln.Addr(), filepath.Join(cfg.dataDir, auth.UsersFileName))
 	}
@@ -208,7 +228,13 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}()
 
 	served := make(chan error, 1)
-	go func() { served <- srv.Serve(ln) }()
+	go func() {
+		if tlsConfig != nil {
+			served <- srv.ServeTLS(ln, "", "")
+		} else {
+			served <- srv.Serve(ln)
+		}
+	}()
 	select {
 	case err := <-served:
 		return err

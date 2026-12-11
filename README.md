@@ -66,10 +66,18 @@ in at once. The web interface then shows a sign-in form, and a session
 lasts 12 hours or until netmap restarts. When it ends, the sign-in form
 shows again over the map, and signing in returns you to where you were.
 
-netmap serves plain HTTP, so on the network the password and the session
-cookie travel unencrypted. Until netmap serves TLS itself, put it behind a
-reverse proxy that terminates TLS, and let netmap listen only where the
-proxy reaches it.
+Without a certificate netmap serves plain HTTP, so on the network the
+password and the session cookie travel unencrypted. Give it a certificate
+and its key, both PEM files, to serve HTTPS only:
+
+```sh
+netmap --listen 0.0.0.0:8443 --data-dir /var/lib/netmap \
+  --tls-cert /etc/netmap/cert.pem --tls-key /etc/netmap/key.pem
+```
+
+The certificate file may hold the whole chain. netmap then refuses plain
+HTTP on that address and marks the session cookie `Secure`. It reads the
+files at start, so restart it after renewing the certificate.
 
 ## Build from source
 
