@@ -55,6 +55,11 @@ type Types interface {
 	// otherwise. Node and link types share one namespace, so typeName alone
 	// names the type.
 	AttrCheck(typeName, attr string) (check func(value string) error, ok bool)
+	// AttrEqual reports whether the node or link type typeName declares
+	// the attribute attr. If it does, equal reports whether two values
+	// denote the same value of the declared value type, even when they are
+	// written differently.
+	AttrEqual(typeName, attr string) (equal func(a, b string) bool, ok bool)
 	// Required returns the attributes that the node or link type typeName
 	// marks as required. It returns nothing for an undefined type.
 	Required(typeName string) []string
@@ -131,7 +136,7 @@ func (g *Graph) AddNode(n Node, attrs ...AttrValue) error {
 	if !g.types.HasNodeType(n.Type) {
 		return fmt.Errorf("node %q: %w: no node type %q", n.ID, ErrUndefinedType, n.Type)
 	}
-	at := g.now()
+	at := g.changeTime()
 	initial, err := g.initialAttrs(n.ID, n.Type, attrs, at)
 	if err != nil {
 		return err
@@ -162,7 +167,7 @@ func (g *Graph) AddLink(l Link, attrs ...AttrValue) error {
 			return fmt.Errorf("link %q: %w: %q", l.ID, ErrUnknownNode, end)
 		}
 	}
-	at := g.now()
+	at := g.changeTime()
 	initial, err := g.initialAttrs(l.ID, l.Type, attrs, at)
 	if err != nil {
 		return err

@@ -18,6 +18,9 @@ func (anyTypes) HasLinkType(string) bool { return true }
 func (anyTypes) AttrCheck(string, string) (func(string) error, bool) {
 	return func(string) error { return nil }, true
 }
+func (anyTypes) AttrEqual(string, string) (func(a, b string) bool, bool) {
+	return func(a, b string) bool { return a == b }, true
+}
 func (anyTypes) Required(string) []string { return nil }
 
 // fixedTypes defines only the listed types and accepts every attribute.

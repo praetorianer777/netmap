@@ -31,6 +31,21 @@ func (r *Registry) AttrCheck(typeName, attr string) (func(value string) error, b
 	return nil, false
 }
 
+// AttrEqual reports whether the node or link type typeName in r declares
+// the attribute attr and, if so, returns the Equal of its value type.
+func (r *Registry) AttrEqual(typeName, attr string) (func(a, b string) bool, bool) {
+	t, ok := r.anyType(typeName)
+	if !ok {
+		return nil, false
+	}
+	for _, a := range t.Attributes {
+		if a.Name == attr {
+			return a.Type.Equal, true
+		}
+	}
+	return nil, false
+}
+
 // Required returns the attributes that the node or link type typeName in r
 // marks as required, in file order. It returns nothing for an undefined
 // type.
