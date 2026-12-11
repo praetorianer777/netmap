@@ -1,0 +1,19 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: k8s-workload
+    kind: node
+    layer: overlay
+    attributes:
+      - name: cluster
+        description: Name of the Kubernetes cluster, as the user gave it on import.
+        required: true
+      - name: namespace
+        description: Namespace the workload lives in.
+        required: true
+      - name: kind
+        description: Kind of the workload, one of Deployment, StatefulSet, DaemonSet, or Pod for a pod without a controller.
+        required: true
+      - name: name
+        description: Name of the workload in its namespace.
+        required: true
+    identity: [cluster, namespace, kind, name]

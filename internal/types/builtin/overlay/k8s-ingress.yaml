@@ -1,0 +1,16 @@
+# Built-in type shipped with netmap. Copy this file as an example for your own types.
+types:
+  - name: k8s-ingress
+    kind: node
+    layer: overlay
+    attributes:
+      - name: cluster
+        description: Name of the Kubernetes cluster, as the user gave it on import.
+        required: true
+      - name: namespace
+        description: Namespace the Ingress lives in.
+        required: true
+      - name: name
+        description: Name of the Ingress in its namespace.
+        required: true
+    identity: [cluster, namespace, name]
