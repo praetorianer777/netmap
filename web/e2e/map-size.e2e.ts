@@ -125,6 +125,10 @@ test('map-size', async ({ page }) => {
   await page.route('**/api/v1/graph', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body }),
   );
+  await page.route('**/api/v1/locations', (route) => route.fulfill({ json: { locations: [] } }));
+  await page.route('**/api/v1/positions', (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { positions: {} } }) : route.fulfill({ status: 204 }),
+  );
   await page.addInitScript(probe);
 
   await page.goto('/');

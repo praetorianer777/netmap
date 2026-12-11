@@ -31,7 +31,7 @@ const MUTED_OPACITY = 0.5;
 type MapNode = Node<{ layer: Layer; muted?: boolean }>;
 
 /** Names the node drawn at a point given in client coordinates. */
-export type Pick = (clientX: number, clientY: number) => string | undefined;
+export type NodeAt = (clientX: number, clientY: number) => string | undefined;
 
 interface Area {
 	left: number;
@@ -69,7 +69,7 @@ export function OverviewCanvas({
 	edges: Edge[];
 	active: boolean;
 	onOverview: (overview: boolean) => void;
-	pick: RefObject<Pick | undefined>;
+	pick: RefObject<NodeAt | undefined>;
 }) {
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const picture = useRef<Picture>(undefined);

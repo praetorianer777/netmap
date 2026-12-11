@@ -16,7 +16,7 @@ import { collapse, collapsedVisible } from './collapse';
 import { ElementNode, layerFill } from './ElementNode';
 import { LAYERS, showNode, visibleElements } from './filter';
 import { layout, type ElementNode as ElementNodeType } from './layout';
-import { OVERVIEW_MIN_NODES, OverviewCanvas, type Pick } from './OverviewCanvas';
+import { OVERVIEW_MIN_NODES, OverviewCanvas, type NodeAt } from './OverviewCanvas';
 import { fetchPositions, placeStored, savePositions } from './positions';
 import { useCollapsedSites } from './useCollapsedSites';
 import { useUnderlayHighlight } from './useUnderlayHighlight';
@@ -75,14 +75,13 @@ export function TopologyMap({
   const large = nodes.length > OVERVIEW_MIN_NODES;
   const [zoomedOut, setZoomedOut] = useState(true);
   const overview = large && zoomedOut;
+  // In the overview React Flow keeps the nodes, hidden, to fit the view to
+  // them, but no edges: it would track hidden edges in view on every frame.
   const drawn = useMemo(
-    () =>
-      overview
-        ? { nodes: shown.nodes.map((n) => ({ ...n, hidden: true })), edges: shown.edges.map((e) => ({ ...e, hidden: true })) }
-        : shown,
+    () => (overview ? { nodes: shown.nodes.map((n) => ({ ...n, hidden: true })), edges: [] } : shown),
     [overview, shown],
   );
-  const pick = useRef<Pick>(undefined);
+  const pick = useRef<NodeAt>(undefined);
   const paneClick = (event: MouseEvent) => {
     const id = overview ? pick.current?.(event.clientX, event.clientY) : undefined;
     if (id === undefined) shown.clear();
