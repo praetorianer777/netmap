@@ -1862,6 +1862,13 @@
             "type": "string",
             "description": "Graph ID of a link's second end; absent for nodes."
           },
+          "matchedBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Attributes of the identity key by which an element the import changes was recognised, such as [\"hostname\", \"site\"]; absent for add."
+          },
           "values": {
             "type": "array",
             "items": {
@@ -1898,6 +1905,10 @@
           "new": {
             "$ref": "#/components/schemas/SourcedValue",
             "description": "Value the import sets."
+          },
+          "contradictsIdentity": {
+            "type": "boolean",
+            "description": "True for a change of an attribute of another identity key than matchedBy: the import says the element is the stored one but gives a different value for something that also identifies it, such as another serial number. This can mean a replaced device or a wrong record. Absent when false."
           }
         },
         "required": [
