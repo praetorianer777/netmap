@@ -152,6 +152,9 @@ type Mapper struct {
 	addrHost         map[netip.Addr]string
 	domains          map[string]bool
 	nameLens         []int
+	k8sFull          map[string]string
+	k8sDict          map[string]dictEntry
+	k8sLens          []int
 
 	trees     map[netip.Prefix]*tree
 	addrs     map[netip.Addr]netip.Addr
@@ -173,7 +176,7 @@ type Mapper struct {
 func newMapper() *Mapper {
 	return &Mapper{
 		seenV4: map[netip.Addr]bool{}, seenV6: map[netip.Addr]bool{}, seenMAC: map[string]bool{},
-		hosts: map[string]bool{}, domains: map[string]bool{}, addrHost: map[netip.Addr]string{}, trees: map[netip.Prefix]*tree{},
+		hosts: map[string]bool{}, domains: map[string]bool{}, k8sFull: map[string]string{}, addrHost: map[netip.Addr]string{}, trees: map[netip.Prefix]*tree{},
 		pubBlocks: map[netip.Prefix]netip.Addr{},
 		addrs:     map[netip.Addr]netip.Addr{}, addrOwner: map[netip.Addr]netip.Addr{},
 		iids: map[[8]byte][8]byte{}, macs: map[string][]byte{}, macOwner: map[string]string{},

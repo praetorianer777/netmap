@@ -313,8 +313,8 @@ func TestScrubKeepsRelationsAndRemovesRealValues(t *testing.T) {
 	if dig(node, "metadata", "annotations") != nil || dig(node, "metadata", "managedFields") != nil {
 		t.Error("annotations or managedFields kept")
 	}
-	if _, ok := dig(node, "metadata", "labels").(map[string]any)["team"]; !ok {
-		t.Error("label key dropped")
+	if _, ok := dig(node, "metadata", "labels").(map[string]any)["label-01"]; !ok {
+		t.Error("label key dropped or not replaced")
 	}
 	podNet := dig(pods, "items", 0, "status", "podIP").(string)
 	if !strings.HasPrefix(podNet, strings.TrimSuffix(dig(node, "spec", "podCIDR").(string), "0/24")) {

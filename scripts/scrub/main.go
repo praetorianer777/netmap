@@ -7,9 +7,11 @@
 // It reads ip -j, bpftool -j, lldpctl -f json, kubectl -o json and
 // snmpwalk -On files. The same real value becomes the same fake value in
 // every file of one run, so links between devices still match. Files and
-// folders are renamed after the device they describe. It refuses input that
-// looks like it holds a secret and writes a count of replacements, never a
-// real value, to stderr. A person reviews the output before it is committed.
+// folders are renamed after the device they describe. In kubectl captures it
+// also replaces the names of applications, images, versions, secrets and
+// mount paths, so the output does not tell which software ran. It refuses
+// input that looks like it holds a secret and writes a count of
+// replacements, never a real value, to stderr. A person reviews the output before it is committed.
 package main
 
 import (
@@ -123,12 +125,26 @@ func run(inDir, outDir string, report io.Writer) error {
 			}
 		}
 	}
+	for _, f := range files {
+		if f.json != nil {
+			for _, v := range f.json.values {
+				if isK8sObject(v) {
+					m.walkK8s(v, nil, k8sContext{}, false)
+				}
+			}
+		}
+	}
 	m.buildNameIndex()
+	m.buildK8sDict()
 
 	for _, f := range files {
 		if f.json != nil {
 			for _, v := range f.json.values {
-				m.scrubJSON(v, nil)
+				if isK8sObject(v) {
+					m.walkK8s(v, nil, k8sContext{}, true)
+				} else {
+					m.scrubJSON(v, nil)
+				}
 			}
 			f.out = f.json.encode()
 		} else if f.ifup != nil {
@@ -224,11 +240,17 @@ func boundary(c byte, kind string) bool {
 	switch kind {
 	case "ipv4":
 		return c < '0' || c > '9'
-	case "host", "domain":
-		return !isAlnum(c)
+	case "ipv6", "mac":
+		return !isAlnum(c) && c != ':'
+	case "env":
+		return !isEnvChar(c)
 	}
-	return !isAlnum(c) && c != ':'
+	return !isAlnum(c)
 }
+
+// leakKinds are checked at any length; the names from Kubernetes objects
+// only from four characters on, as shorter ones are common words.
+var leakKinds = map[string]bool{"ipv4": true, "ipv6": true, "mac": true, "host": true, "domain": true}
 
 func contains(text, needle, kind string) bool {
 	for from := 0; ; {
@@ -253,9 +275,12 @@ func (m *Mapper) leaks(files []*input) map[string]int {
 		texts = append(texts, strings.ToLower(f.name+"\n"+string(f.out)))
 	}
 	found := map[string]int{}
-	for _, kind := range []string{"ipv4", "ipv6", "mac", "host", "domain"} {
+	for _, kind := range []string{"ipv4", "ipv6", "mac", "host", "domain", "k8s name", "image", "env", "mount path", "file"} {
 		for real := range m.reals[kind] {
 			if m.fakeSet[real] || kind == "domain" && !strings.Contains(real, ".") {
+				continue
+			}
+			if !leakKinds[kind] && len(real) < 4 {
 				continue
 			}
 			needles := []string{real}
