@@ -222,10 +222,11 @@ func (b *builder) addInterface(kind, id string, d device) error {
 		mac = d.Match.MACAddress
 	}
 	if mac != "" {
-		if _, err := net.ParseMAC(mac); err != nil {
+		hw, err := net.ParseMAC(mac)
+		if err != nil {
 			return fmt.Errorf("%w: interface %q: %w", ErrInvalid, id, err)
 		}
-		attrs = append(attrs, b.value("mac-address", mac))
+		attrs = append(attrs, b.value(importer.HardwareAddressAttrFor(hw), mac))
 	}
 	b.frag.Nodes = append(b.frag.Nodes, importer.NodeEntry{
 		Node:  graph.Node{ID: nodeID, Type: "interface", Layer: graph.Physical},

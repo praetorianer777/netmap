@@ -20,7 +20,8 @@
 // ifname. For other subtypes, such as mac or local, the port description
 // names it, because Linux lldpd and many switches put the interface name
 // there; without a description the raw port ID does. A port ID of subtype
-// mac also becomes the interface's mac-address.
+// mac also becomes the interface's mac-address, or its hardware-address
+// when it is not 6 bytes long (NETMAP-R125).
 //
 // Each link lists its two ends in a fixed order, the end with the smaller
 // device and then interface name as a, so that one cable reported from
@@ -173,6 +174,7 @@ type neighbour struct {
 	mgmt      string
 	typ       string
 	port      string
+	hwAttr    string
 	mac       string
 }
 
@@ -323,7 +325,7 @@ func read(local string, e map[string]any) (neighbour, error) {
 		if err != nil {
 			return neighbour{}, fmt.Errorf("%w: interface %q: port ID: %w", ErrInvalid, local, err)
 		}
-		n.mac = hw.String()
+		n.hwAttr, n.mac = importer.HardwareAddressAttrFor(hw), hw.String()
 	}
 	return n, nil
 }
@@ -376,8 +378,8 @@ func (b *builder) add(n neighbour) {
 			Attrs: attrs,
 		})
 	}
-	local := b.addInterface(b.host, n.local, "")
-	remote := b.addInterface(n.host, n.port, n.mac)
+	local := b.addInterface(b.host, n.local, "", "")
+	remote := b.addInterface(n.host, n.port, n.hwAttr, n.mac)
 
 	ends := [][2]string{{b.host, n.local}, {n.host, n.port}}
 	ids := []graph.ID{local, remote}
@@ -407,7 +409,7 @@ func (b *builder) add(n neighbour) {
 	})
 }
 
-func (b *builder) addInterface(device, name, mac string) graph.ID {
+func (b *builder) addInterface(device, name, hwAttr, hw string) graph.ID {
 	key := [2]string{device, name}
 	if id, ok := b.iface[key]; ok {
 		return id
@@ -418,8 +420,8 @@ func (b *builder) addInterface(device, name, mac string) graph.ID {
 	}
 	b.iface[key] = id
 	attrs := []graph.AttrValue{b.value("device", device), b.value("name", name)}
-	if mac != "" {
-		attrs = append(attrs, b.value("mac-address", mac))
+	if hw != "" {
+		attrs = append(attrs, b.value(hwAttr, hw))
 	}
 	b.frag.Nodes = append(b.frag.Nodes, importer.NodeEntry{
 		Node:  graph.Node{ID: id, Type: "interface", Layer: graph.Physical},

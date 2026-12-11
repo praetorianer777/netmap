@@ -23,8 +23,10 @@
 //
 // The MAC address is the permanent address when iproute2 reports one
 // (permaddr, or perm_hwaddr of a bond member), because a bond member
-// carries the bond's address while enslaved. An all-zero address, such as
-// the loopback's, and one that is not a MAC address, such as a GRE
+// carries the bond's address while enslaved. An address of another length
+// than 6 bytes, such as an InfiniBand or FireWire address, goes into
+// hardware-address instead (NETMAP-R125). An all-zero address, such as the
+// loopback's, and one that is no hardware address at all, such as a GRE
 // tunnel's, are left out.
 //
 // Left out as well: loopback addresses (127.0.0.0/8, ::1) and link-local
@@ -145,14 +147,16 @@ func (l *link) kind() string {
 	return ""
 }
 
-func (l *link) mac() string {
+// hardwareAddress returns the attribute and value of the link's hardware
+// address, or "" and "" when it has none worth keeping.
+func (l *link) hardwareAddress() (string, string) {
 	for _, s := range []string{l.PermAddr, l.permHWAddr(), l.Address} {
 		hw, err := net.ParseMAC(s)
 		if err == nil && slices.ContainsFunc(hw, func(b byte) bool { return b != 0 }) {
-			return s
+			return importer.HardwareAddressAttrFor(hw), s
 		}
 	}
-	return ""
+	return "", ""
 }
 
 func (l *link) permHWAddr() string {
@@ -285,8 +289,8 @@ func (b *builder) addInterface(l *link) error {
 	if k := l.kind(); k != "" {
 		attrs = append(attrs, b.value("kind", k))
 	}
-	if mac := l.mac(); mac != "" {
-		attrs = append(attrs, b.value("mac-address", mac))
+	if name, hw := l.hardwareAddress(); hw != "" {
+		attrs = append(attrs, b.value(name, hw))
 	}
 	if l.Flags != nil {
 		attrs = append(attrs, b.value("enabled", fmt.Sprint(slices.Contains(l.Flags, "UP"))))
