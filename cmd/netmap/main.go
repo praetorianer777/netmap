@@ -22,6 +22,7 @@ import (
 	"github.com/praetorianer777/netmap/internal/graph"
 	"github.com/praetorianer777/netmap/internal/importer"
 	_ "github.com/praetorianer777/netmap/internal/importer/bpftool"
+	_ "github.com/praetorianer777/netmap/internal/importer/ifupdown"
 	_ "github.com/praetorianer777/netmap/internal/importer/iproute2"
 	_ "github.com/praetorianer777/netmap/internal/importer/lldpd"
 	_ "github.com/praetorianer777/netmap/internal/importer/netplan"
@@ -75,7 +76,7 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	var cfg config
 	fs := flag.NewFlagSet("netmap", flag.ContinueOnError)
 	fs.SetOutput(out)
-	fs.StringVar(&cfg.listen, "listen", defaultListen, "address to serve the web interface on")
+	fs.StringVar(&cfg.listen, "listen", defaultListen, "address to serve the web interface on (empty means the default)")
 	fs.StringVar(&cfg.typesDir, "types-dir", "", "folder of user type definitions, reloaded on change (default $"+typesDirEnv+", else "+defaultTypesDir+")")
 	fs.StringVar(&cfg.dataDir, "data-dir", "", "folder the graph and its history are kept in, created if missing (default $"+dataDirEnv+", else "+defaultDataDir+")")
 	fs.StringVar(&cfg.tlsCert, "tls-cert", "", "PEM certificate file, chain included; with --tls-key netmap serves HTTPS only")
@@ -95,6 +96,9 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	}
 	if !cfg.typesDirSet {
 		cfg.typesDir = defaultTypesDir
+	}
+	if cfg.listen == "" {
+		cfg.listen = defaultListen
 	}
 	if cfg.dataDir == "" {
 		cfg.dataDir = os.Getenv(dataDirEnv)

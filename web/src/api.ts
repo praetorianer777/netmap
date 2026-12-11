@@ -238,6 +238,12 @@ export interface ValuePreview {
   old?: SourcedValue;
   /** What the import sets; absent for remove. */
   new?: SourcedValue;
+  /**
+   * True for a change of an attribute of another identity key than the
+   * element's matchedBy, such as another serial number for a switch
+   * recognised by hostname and site.
+   */
+  contradictsIdentity?: boolean;
 }
 
 export interface ElementPreview {
@@ -251,6 +257,8 @@ export interface ElementPreview {
   /** Graph IDs of a link's ends; absent for nodes. */
   a?: string;
   b?: string;
+  /** Attributes of the identity key the element was recognised by; absent for add. */
+  matchedBy?: string[];
   values: ValuePreview[];
 }
 
