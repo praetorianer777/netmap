@@ -1,0 +1,6 @@
+{"testResults":[
+ {"name":"/repo/web/src/a.test.tsx","status":"failed","message":"","assertionResults":[
+  {"fullName":"panel shows","status":"passed","duration":120,"failureMessages":[],"meta":{"requirements":["DEMO-R3"]}},
+  {"fullName":"panel breaks","status":"failed","duration":5,"failureMessages":["expected 1 to be 2"],"meta":{}},
+  {"fullName":"panel later","status":"todo","duration":0,"failureMessages":[],"meta":{}}]},
+ {"name":"/repo/web/src/b.test.tsx","status":"failed","message":"cannot import","assertionResults":[]}]}
