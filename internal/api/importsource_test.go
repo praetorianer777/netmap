@@ -42,8 +42,8 @@ func TestImportSourceFromImporterHostAndKind(t *testing.T) {
 	if again.Source != web01.Source {
 		t.Errorf("re-import of ip -j link for web01 under another file name = source %q, want %q as before", again.Source, web01.Source)
 	}
-	if np := upload("ip.json", netplan, host("web01")); np.Source != "importer:netplan:web01:config" {
-		t.Errorf("netplan of web01 = source %q, want importer:netplan:web01:config", np.Source)
+	if np := upload("01-netcfg.yaml", netplan, host("web01")); np.Source != "importer:netplan:web01:config/01-netcfg.yaml" {
+		t.Errorf("netplan of web01 = source %q, want importer:netplan:web01:config/01-netcfg.yaml", np.Source)
 	}
 
 	if named := upload("ip.json", link, host("web01"), formPart{name: "source", value: "rack7:web01"}); named.Source != "rack7:web01" {

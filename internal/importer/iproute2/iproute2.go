@@ -407,22 +407,47 @@ func (b *builder) reaches(from, to graph.ID) bool {
 
 // Kinds of input Kind tells apart.
 const (
-	InputLink = "link"
-	InputAddr = "addr"
+	InputLink  = "link"
+	InputAddr  = "addr"
+	InputAddr4 = "addr4"
+	InputAddr6 = "addr6"
 )
 
-// Kind returns InputAddr for `ip -j addr` output, whose entries carry
-// "addr_info", and InputLink for `ip -j link` output, whose entries do
-// not.
+// Kind returns InputLink for `ip -j link` output, whose entries carry no
+// "addr_info", and for `ip -j addr` output InputAddr4 when its addresses are
+// all IPv4, as `ip -j -4 addr` prints them, InputAddr6 when they are all
+// IPv6, and InputAddr when it holds both families or none.
 func (Importer) Kind(input []byte) string {
-	var entries []map[string]json.RawMessage
+	var entries []struct {
+		AddrInfo *[]struct {
+			Family string `json:"family"`
+		} `json:"addr_info"`
+	}
 	if json.Unmarshal(bytes.TrimSpace(input), &entries) != nil {
 		return InputLink
 	}
+	addr, v4, v6 := false, false, false
 	for _, e := range entries {
-		if e["addr_info"] != nil {
-			return InputAddr
+		if e.AddrInfo == nil {
+			continue
+		}
+		addr = true
+		for _, a := range *e.AddrInfo {
+			switch a.Family {
+			case "inet":
+				v4 = true
+			case "inet6":
+				v6 = true
+			}
 		}
 	}
-	return InputLink
+	switch {
+	case !addr:
+		return InputLink
+	case v4 && !v6:
+		return InputAddr4
+	case v6 && !v4:
+		return InputAddr6
+	}
+	return InputAddr
 }

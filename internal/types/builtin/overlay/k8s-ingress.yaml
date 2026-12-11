@@ -13,4 +13,8 @@ types:
       - name: name
         description: Name of the Ingress in its namespace.
         required: true
+      - name: hosts
+        description: Host names the Ingress answers for, sorted and separated by ", ".
+      - name: paths
+        description: Paths the Ingress routes, each prefixed by its host name, such as shop.example.test/api, sorted and separated by ", ".
     identity: [cluster, namespace, name]

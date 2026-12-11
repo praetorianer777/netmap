@@ -21,4 +21,12 @@ types:
         type: integer
       - name: pod-ips
         description: Addresses of the workload's running pods, sorted and separated by ", ".
+      - name: network-policies
+        description: Names of the NetworkPolicies that select the workload's pods, sorted and separated by ", ".
+      - name: ingress-restricted
+        description: Whether a NetworkPolicy restricts the traffic the workload's pods receive.
+        type: boolean
+      - name: egress-restricted
+        description: Whether a NetworkPolicy restricts the traffic the workload's pods send.
+        type: boolean
     identity: [cluster, namespace, kind, name]
