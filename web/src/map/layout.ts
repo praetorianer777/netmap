@@ -27,26 +27,22 @@ export function label(node: Graph['nodes'][number]): string {
 }
 
 /**
- * Places the graph's nodes with ELK's layered algorithm and turns its links
- * into edges. Links whose ends are not in the graph are left out, because
- * neither ELK nor React Flow can draw an edge to a missing node.
+ * Above this many nodes ELK's layered algorithm takes seconds to minutes
+ * (about 3.5 s for 1,000 nodes, 33 s for 5,000), so larger graphs get the
+ * banded layout instead.
+ */
+export const ELK_MAX_NODES = 500;
+
+/**
+ * Places the graph's nodes and turns its links into edges: with ELK's
+ * layered algorithm up to ELK_MAX_NODES nodes, in bands per layer above.
+ * Links whose ends are not in the graph are left out, because neither ELK
+ * nor React Flow can draw an edge to a missing node.
  */
 export async function layout(graph: Graph): Promise<{ nodes: ElementNode[]; edges: Edge[] }> {
   const ids = new Set(graph.nodes.map((n) => n.id));
   const links = graph.links.filter((l) => ids.has(l.a) && ids.has(l.b));
-
-  const placed = await (await loadElk()).layout({
-    id: 'root',
-    layoutOptions: {
-      'elk.algorithm': 'layered',
-      'elk.direction': 'DOWN',
-      'elk.spacing.nodeNode': '40',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '60',
-    },
-    children: graph.nodes.map((n) => ({ id: n.id, width: NODE_WIDTH, height: NODE_HEIGHT })),
-    edges: links.map((l) => ({ id: l.id, sources: [l.a], targets: [l.b] })),
-  });
-  const pos = new Map((placed.children ?? []).map((c) => [c.id, { x: c.x ?? 0, y: c.y ?? 0 }]));
+  const pos = graph.nodes.length > ELK_MAX_NODES ? bands(graph.nodes, links) : await elkLayout(graph.nodes, links);
 
   return {
     nodes: graph.nodes.map((n) => ({
@@ -65,4 +61,70 @@ export async function layout(graph: Graph): Promise<{ nodes: ElementNode[]; edge
       data: { layer: l.layer },
     })),
   };
+}
+
+type Positions = Map<string, { x: number; y: number }>;
+
+async function elkLayout(nodes: Graph['nodes'], links: Graph['links']): Promise<Positions> {
+  const placed = await (await loadElk()).layout({
+    id: 'root',
+    layoutOptions: {
+      'elk.algorithm': 'layered',
+      'elk.direction': 'DOWN',
+      'elk.spacing.nodeNode': '40',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '60',
+    },
+    children: nodes.map((n) => ({ id: n.id, width: NODE_WIDTH, height: NODE_HEIGHT })),
+    edges: links.map((l) => ({ id: l.id, sources: [l.a], targets: [l.b] })),
+  });
+  return new Map((placed.children ?? []).map((c) => [c.id, { x: c.x ?? 0, y: c.y ?? 0 }]));
+}
+
+const BAND_ORDER: readonly Layer[] = ['cloud', 'overlay', 'l3', 'l2', 'physical', 'optical'];
+const COLUMN = NODE_WIDTH + 40;
+const ROW = NODE_HEIGHT + 60;
+
+/**
+ * Lays the nodes out in linear time: one band of rows per layer, cloud on
+ * top and fibre at the bottom, as wide as a screen is wide relative to the
+ * whole map. Within a band, nodes follow a breadth-first walk over the
+ * band's links, so linked nodes tend to sit near each other.
+ */
+function bands(nodes: Graph['nodes'], links: Graph['links']): Positions {
+  const columns = Math.max(1, Math.ceil(Math.sqrt(((nodes.length * ROW) / COLUMN) * (16 / 9))));
+  const layerOf = new Map(nodes.map((n) => [n.id, n.layer]));
+  const next = new Map<string, string[]>();
+  for (const l of links) {
+    if (layerOf.get(l.a) !== l.layer || layerOf.get(l.b) !== l.layer) continue;
+    for (const [from, to] of [[l.a, l.b], [l.b, l.a]] as const) {
+      const list = next.get(from);
+      if (list) list.push(to);
+      else next.set(from, [to]);
+    }
+  }
+
+  const pos: Positions = new Map();
+  const queued = new Set<string>();
+  let row = 0;
+  for (const layer of BAND_ORDER) {
+    let i = 0;
+    for (const start of nodes) {
+      if (start.layer !== layer || queued.has(start.id)) continue;
+      const queue = [start.id];
+      queued.add(start.id);
+      for (let q = 0; q < queue.length; q++) {
+        const id = queue[q]!;
+        pos.set(id, { x: (i % columns) * COLUMN, y: (row + Math.floor(i / columns)) * ROW });
+        i++;
+        for (const other of next.get(id) ?? []) {
+          if (!queued.has(other)) {
+            queued.add(other);
+            queue.push(other);
+          }
+        }
+      }
+    }
+    if (i > 0) row += Math.ceil(i / columns) + 1;
+  }
+  return pos;
 }

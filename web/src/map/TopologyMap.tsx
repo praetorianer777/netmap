@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import {
   Background,
   Controls,
@@ -14,6 +14,7 @@ import { fetchGraph, type Graph, type Layer } from '../api';
 import { ElementNode, layerFill } from './ElementNode';
 import { LAYERS, showNode, visibleElements } from './filter';
 import { layout, type ElementNode as ElementNodeType } from './layout';
+import { OVERVIEW_MIN_NODES, OverviewCanvas, type Pick } from './OverviewCanvas';
 import { useUnderlayHighlight } from './useUnderlayHighlight';
 
 const nodeTypes: NodeTypes = { element: ElementNode };
@@ -26,7 +27,8 @@ const noGraph: Graph = { nodes: [], links: [] };
  * in this view. Nodes and links off the given layers are hidden, not removed,
  * so the others keep their place; a node off the layers that ends a shown link
  * is drawn muted. Selecting a node or link highlights what it
- * rides over.
+ * rides over. A large graph zoomed out is drawn on a canvas, where nodes keep
+ * their place but are neither labelled nor draggable.
  */
 export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer> }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<ElementNodeType>([]);
@@ -37,6 +39,22 @@ export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer
   const layeredNodes = useMemo(() => nodes.map((n) => showNode(n, visible)), [nodes, visible]);
   const layeredEdges = useMemo(() => edges.map((e) => ({ ...e, hidden: !visible.links.has(e.id) })), [edges, visible]);
   const shown = useUnderlayHighlight(graph, layeredNodes, layeredEdges);
+  const large = nodes.length > OVERVIEW_MIN_NODES;
+  const [zoomedOut, setZoomedOut] = useState(true);
+  const overview = large && zoomedOut;
+  const drawn = useMemo(
+    () =>
+      overview
+        ? { nodes: shown.nodes.map((n) => ({ ...n, hidden: true })), edges: shown.edges.map((e) => ({ ...e, hidden: true })) }
+        : shown,
+    [overview, shown],
+  );
+  const pick = useRef<Pick>(undefined);
+  const paneClick = (event: MouseEvent) => {
+    const id = overview ? pick.current?.(event.clientX, event.clientY) : undefined;
+    if (id === undefined) shown.clear();
+    else shown.select(event, { id });
+  };
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -70,25 +88,29 @@ export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer
   }
   return (
     <ReactFlow
-      nodes={shown.nodes}
-      edges={shown.edges}
+      nodes={drawn.nodes}
+      edges={drawn.edges}
       nodeTypes={nodeTypes}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
       onNodeClick={shown.select}
       onEdgeClick={shown.select}
-      onPaneClick={shown.clear}
+      onPaneClick={paneClick}
       nodesDraggable
       nodesConnectable={false}
       panOnDrag
       zoomOnScroll
       zoomOnPinch
-      fitView
-      minZoom={0.1}
+      fitView={!large}
+      onlyRenderVisibleElements={large}
+      minZoom={large ? 0.02 : 0.1}
     >
       <Background />
-      <Controls showInteractive={false} />
-      <MiniMap pannable zoomable nodeColor={(n) => layerFill[(n as ElementNodeType).data.layer]} />
+      <Controls showInteractive={false} fitViewOptions={large ? { includeHiddenNodes: true } : undefined} />
+      {!overview && <MiniMap pannable zoomable nodeColor={(n) => layerFill[(n as ElementNodeType).data.layer]} />}
+      {large && (
+        <OverviewCanvas nodes={shown.nodes} edges={shown.edges} active={overview} onOverview={setZoomedOut} pick={pick} />
+      )}
     </ReactFlow>
   );
 }
