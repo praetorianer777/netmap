@@ -42,8 +42,9 @@ async function apiError(res: Response, what: string): Promise<ApiError> {
 
 /**
  * Posts an input as a multipart form and returns the staged import. host is
- * sent only when it is not blank. Throws an ApiError when the API refuses
- * the input.
+ * sent only when it is not blank. An import whose source is marked for
+ * automatic application comes back already applied, with applied set.
+ * Throws an ApiError when the API refuses the input.
  */
 export async function stageImport(
 	input: ImportInput,
@@ -63,7 +64,7 @@ export async function stageImport(
 		headers: { Accept: "application/json" },
 		body: form,
 	});
-	if (res.status !== 201) {
+	if (res.status !== 201 && res.status !== 200) {
 		throw await apiError(res, `POST ${url}`);
 	}
 	return (await res.json()) as StagedImport;
