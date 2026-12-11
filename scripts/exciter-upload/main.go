@@ -187,7 +187,7 @@ func ciFromEnv() (ciRun, error) {
 			ci.runURL += "/attempts/" + a
 		}
 	}
-	ci.fileURL = fmt.Sprintf("%s/%s/blob/%s/", server, ci.repository, ci.commit)
+	ci.fileURL = fmt.Sprintf("%s/%s/blob/{commit}/{path}#L{line}", server, ci.repository)
 	return ci, nil
 }
 
