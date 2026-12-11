@@ -94,7 +94,8 @@ type Graph struct {
 	now       func() time.Time
 	// history lists every accepted change in the order it was made; At
 	// replays it.
-	history []change
+	history  []change
+	onCommit func(Record)
 }
 
 // New returns an empty graph that accepts only nodes and links of the

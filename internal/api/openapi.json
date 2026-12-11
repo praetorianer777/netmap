@@ -565,7 +565,7 @@
             }
           },
           "500": {
-            "description": "Applying failed part way.",
+            "description": "Applying failed part way, or the import was applied but could not be saved to the history on disk.",
             "content": {
               "application/json": {
                 "schema": {

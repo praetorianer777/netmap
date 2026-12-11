@@ -67,8 +67,9 @@ var routes = []route{
 	{http.MethodDelete, "/imports/{id}", (*Server).discardImport},
 }
 
-// Server is the API's http.Handler. It holds the graph in memory; the
-// graph starts empty. It is safe for concurrent use.
+// Server is the API's http.Handler. It serves one graph, either an empty
+// one held in memory (New) or one that is saved elsewhere (NewForGraph). It
+// is safe for concurrent use.
 type Server struct {
 	// mu guards g: the graph is not safe for concurrent use, so readers
 	// hold mu for reading and confirming an import holds it for writing.
@@ -77,6 +78,9 @@ type Server struct {
 	live      *types.Live
 	importers *importer.Registry
 	pending   *merge.Pending
+	// save makes the changes of a confirmed import durable; nil when the
+	// graph is held in memory only.
+	save func() error
 
 	// formats maps a pending import's ID to the importer that read it,
 	// which merge.Staged does not record.
@@ -89,11 +93,19 @@ type Server struct {
 // New returns a Server over an empty graph whose types live holds, reading
 // imports with the importers of importers.
 func New(live *types.Live, importers *importer.Registry) *Server {
-	g := graph.New(live)
+	return NewForGraph(graph.New(live), live, importers, nil)
+}
+
+// NewForGraph returns a Server over g, which must accept the types live
+// holds and must not be used elsewhere while the Server serves. After each
+// confirmed import it calls save, unless save is nil, and answers 500 when
+// save fails: the import is then applied but not saved.
+func NewForGraph(g *graph.Graph, live *types.Live, importers *importer.Registry, save func() error) *Server {
 	s := &Server{
 		g:         g,
 		live:      live,
 		importers: importers,
+		save:      save,
 		pending:   merge.NewLivePending(g, live),
 		formats:   map[string]string{},
 		mux:       http.NewServeMux(),
@@ -517,6 +529,11 @@ func (s *Server) confirmImport(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	err := s.pending.Confirm(id)
 	s.mu.Unlock()
+	if s.save != nil {
+		if serr := s.save(); serr != nil && err == nil {
+			err = fmt.Errorf("confirm import %q: applied but not saved: %w", id, serr)
+		}
+	}
 	if !errors.Is(err, merge.ErrUnknownImport) {
 		s.forget(id)
 	}
