@@ -10,32 +10,56 @@ import {
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { fetchGraph, type Graph, type Layer } from '../api';
+import { fetchGraph, type Graph, type Layer, type Location } from '../api';
+import { collapse, collapsedVisible } from './collapse';
 import { ElementNode, layerFill } from './ElementNode';
 import { LAYERS, visibleElements } from './filter';
 import { layout, type ElementNode as ElementNodeType } from './layout';
+import { useCollapsedSites } from './useCollapsedSites';
 import { useUnderlayHighlight } from './useUnderlayHighlight';
 
 const nodeTypes: NodeTypes = { element: ElementNode };
 const allLayers: ReadonlySet<Layer> = new Set(LAYERS);
 const noGraph: Graph = { nodes: [], links: [] };
+const noSites: ReadonlySet<string> = new Set();
+
+export interface TopologyMapProps {
+  layers?: ReadonlySet<Layer>;
+  locations?: readonly Location[];
+  collapsedSites?: ReadonlySet<string>;
+  onExpandSite?: (siteId: string) => void;
+}
 
 /**
  * The map of the network: every node and link of the graph, laid out once
  * when it loads. Users pan, zoom and drag nodes; the new positions live only
  * in this view. Nodes and links off the given layers are hidden, not removed,
- * so the others keep their place. Selecting a node or link highlights what it
- * rides over.
+ * so the others keep their place. Each site in collapsedSites shows as one
+ * node; double-clicking it asks onExpandSite to expand it. Selecting a node
+ * or link highlights what it rides over.
  */
-export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer> }) {
+export function TopologyMap({
+  layers = allLayers,
+  locations = [],
+  collapsedSites = noSites,
+  onExpandSite,
+}: TopologyMapProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState<ElementNodeType>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | Error>('loading');
   const [graph, setGraph] = useState<Graph>();
-  const visible = useMemo(() => visibleElements(graph ?? noGraph, layers), [graph, layers]);
+  const view = useMemo(() => collapse(graph ?? noGraph, locations, collapsedSites), [graph, locations, collapsedSites]);
+  const sited = useCollapsedSites(view, edges, setNodes, onExpandSite);
+  const visible = useMemo(
+    () => collapsedVisible(visibleElements(graph ?? noGraph, layers), view),
+    [graph, layers, view],
+  );
   const layeredNodes = useMemo(() => nodes.map((n) => ({ ...n, hidden: !visible.nodes.has(n.id) })), [nodes, visible]);
-  const layeredEdges = useMemo(() => edges.map((e) => ({ ...e, hidden: !visible.links.has(e.id) })), [edges, visible]);
-  const shown = useUnderlayHighlight(graph, layeredNodes, layeredEdges);
+  const layeredEdges = useMemo(
+    () => sited.edges.map((e) => ({ ...e, hidden: !visible.links.has(e.id) })),
+    [sited.edges, visible],
+  );
+  const shown = useUnderlayHighlight(graph && view, layeredNodes, layeredEdges);
 
   useEffect(() => {
     const ctl = new AbortController();
@@ -75,6 +99,7 @@ export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
       onNodeClick={shown.select}
+      onNodeDoubleClick={sited.onNodeDoubleClick}
       onEdgeClick={shown.select}
       onPaneClick={shown.clear}
       nodesDraggable

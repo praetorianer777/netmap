@@ -8,6 +8,10 @@ export interface ElementData extends Record<string, unknown> {
   label: string;
   type: string;
   layer: Layer;
+  /** The site's ID when the node stands for a collapsed site. */
+  site?: string;
+  /** Replaces the line "type · layer" under the label. */
+  detail?: string;
 }
 
 export type ElementNode = Node<ElementData, 'element'>;

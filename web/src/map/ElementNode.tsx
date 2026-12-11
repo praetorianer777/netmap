@@ -28,7 +28,7 @@ export function ElementNode({ data }: NodeProps<ElementNodeType>) {
       <Handle type="target" position={Position.Top} />
       <div className="truncate text-sm font-medium text-slate-900">{data.label}</div>
       <div className="truncate text-xs text-slate-500">
-        {data.type} · {data.layer}
+        {data.detail ?? `${data.type} · ${data.layer}`}
       </div>
       <Handle type="source" position={Position.Bottom} />
     </div>
