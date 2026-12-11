@@ -1,5 +1,6 @@
 // Package api serves netmap's HTTP API under Prefix: the graph, its
-// locations, the changes made to it and its drift, the types it accepts, the
+// locations, the changes made to it and its drift, the elements that no
+// longer fit their types, the types it accepts, the
 // importers, imports that wait in a preview until a person confirms or
 // discards them, discovery runs that stage such imports, and where the map
 // places each node. The embedded OpenAPI
@@ -18,8 +19,11 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +71,9 @@ var routes = []route{
 	{http.MethodGet, "/locations", (*Server).getLocations},
 	{http.MethodPost, "/locations", (*Server).postLocation},
 	{http.MethodPut, "/nodes/{id}/location", (*Server).putNodeLocation},
+	{http.MethodPut, "/nodes/{id}/type", (*Server).putNodeType},
+	{http.MethodPut, "/links/{id}/type", (*Server).putLinkType},
+	{http.MethodGet, "/misfits", (*Server).getMisfits},
 	{http.MethodGet, "/changes", (*Server).getChanges},
 	{http.MethodGet, "/drift", (*Server).getDrift},
 	{http.MethodPost, "/imports", (*Server).postImport},
@@ -107,6 +114,8 @@ type Server struct {
 
 	// auth is nil unless RequireSignIn was called.
 	auth *auth.Auth
+	// localHosts is set by OnlyLocalHosts.
+	localHosts bool
 
 	mux     *http.ServeMux
 	handler http.Handler
@@ -135,14 +144,90 @@ func NewForGraph(g *graph.Graph, live *types.Live, importers *importer.Registry,
 	}
 	for _, rt := range routes {
 		h := rt.handle
-		s.mux.HandleFunc(rt.method+" "+Prefix+rt.path, func(w http.ResponseWriter, r *http.Request) { h(s, w, r) })
+		s.mux.HandleFunc(rt.method+" "+Prefix+rt.path, func(w http.ResponseWriter, r *http.Request) {
+			if limitBody(w, r) {
+				h(s, w, r)
+			}
+		})
 	}
 	s.mux.HandleFunc("/", s.notRouted)
-	s.handler = s.mux
+	cop := http.NewCrossOriginProtection()
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusForbidden, "refused a change sent from another web origin")
+	}))
+	s.handler = cop.Handler(http.HandlerFunc(s.serve))
 	return s
 }
 
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if s.localHosts && !safeMethod(r.Method) && !isLocalHost(r.Host) {
+		writeError(w, http.StatusForbidden, "refused a change addressed to host "+strconv.Quote(r.Host)+": netmap listens on the local machine only")
+		return
+	}
+	if s.auth != nil {
+		s.guard(w, r)
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
+
+// OnlyLocalHosts makes requests that change data answer 403 unless their
+// Host header names the local machine: localhost or a loopback address.
+// A web page that rebinds its own DNS name to 127.0.0.1 then cannot change
+// the graph of a netmap that listens on the local machine only. Call it
+// before the Server serves.
+func (s *Server) OnlyLocalHosts() { s.localHosts = true }
+
+func safeMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
+}
+
+func isLocalHost(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	return err == nil && ip.Unmap().IsLoopback()
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+
+// limitBody answers 413 and returns false when r's body is larger than
+// MaxBodyBytes. It runs after the sign-in guard and before any handler
+// reads the body. A body of unknown length is read here in full: a
+// handler that stops at the end of the first JSON value would otherwise
+// accept any amount of trailing data.
+func limitBody(w http.ResponseWriter, r *http.Request) bool {
+	if r.ContentLength > MaxBodyBytes {
+		writeTooLarge(w)
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+	if r.ContentLength >= 0 {
+		return true
+	}
+	b, err := io.ReadAll(r.Body)
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		writeTooLarge(w)
+		return false
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "read body: "+err.Error())
+		return false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	r.ContentLength = int64(len(b))
+	return true
+}
+
+func writeTooLarge(w http.ResponseWriter) {
+	writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body larger than %d bytes", MaxBodyBytes))
+}
 
 // notRouted answers in JSON what ServeMux would answer in text: 405 with
 // an Allow header when the path is routed for other methods, else 404.
@@ -266,6 +351,8 @@ type attrJSON struct {
 	Value  string      `json:"value"`
 	Source string      `json:"source"`
 	At     time.Time   `json:"at"`
+	// Malformed is why an observed value does not match its value type.
+	Malformed string `json:"malformed,omitempty"`
 }
 
 func (s *Server) getGraph(w http.ResponseWriter, _ *http.Request) {
@@ -318,7 +405,7 @@ func (s *Server) node(n graph.Node) nodeJSON {
 	out := nodeJSON{ID: n.ID, Type: n.Type, Layer: n.Layer, Source: n.Source, Attrs: []attrJSON{},
 		RidesOver: []graph.ID{}, RidesOverSources: map[graph.ID]string{}}
 	for _, a := range s.g.Attrs(n.ID) {
-		out.Attrs = append(out.Attrs, attrJSON{a.Name, a.State, a.Value.Value, a.Source, a.At})
+		out.Attrs = append(out.Attrs, attrJSON{a.Name, a.State, a.Value.Value, a.Source, a.At, s.g.Malformed(n.ID, a.State, a.Name)})
 	}
 	for _, lower := range s.g.RidesOver(n.ID) {
 		out.RidesOver = append(out.RidesOver, lower)
@@ -366,10 +453,12 @@ type importJSON struct {
 	Importer string        `json:"importer"`
 	Source   string        `json:"source"`
 	Preview  merge.Preview `json:"preview"`
+	Notes    []string      `json:"notes,omitempty"`
 }
 
 type ambiguousJSON struct {
 	Error      string   `json:"error"`
+	Code       string   `json:"code"`
 	Candidates []string `json:"candidates"`
 }
 
@@ -377,7 +466,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	in, err := readImportRequest(r.Header.Get("Content-Type"), http.MaxBytesReader(w, r.Body, MaxBodyBytes))
 	if err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body larger than %d bytes", MaxBodyBytes))
+			writeTooLarge(w)
 			return
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -393,6 +482,10 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	host := strings.TrimSpace(r.URL.Query().Get("host"))
 	if h := strings.TrimSpace(in.host); h != "" {
 		host = h
+	}
+	network := strings.TrimSpace(r.URL.Query().Get("network"))
+	if n := strings.TrimSpace(in.network); n != "" {
+		network = n
 	}
 	if source == "" {
 		source = in.fileName
@@ -418,6 +511,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	frag.SetNetwork(network)
 	// Staging only reads the graph, so readers may run alongside it;
 	// Pending serialises its own calls.
 	s.mu.RLock()
@@ -431,7 +525,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	s.formats[staged.ID] = imp.Name()
 	s.formatsMu.Unlock()
 	w.Header().Set("Location", Prefix+"/imports/"+staged.ID)
-	writeJSON(w, http.StatusCreated, importJSON{staged.ID, imp.Name(), staged.Source, staged.Preview})
+	writeJSON(w, http.StatusCreated, importJSON{staged.ID, imp.Name(), staged.Source, staged.Preview, staged.Notes})
 }
 
 // Error codes of a 422 from POST /imports about the host an input
@@ -442,6 +536,17 @@ const (
 	codeHostMismatch = "host_mismatch"
 	codeHostNotTaken = "host_not_taken"
 )
+
+// codeImporterNeeded is the error code of a 409 from POST /imports for an
+// input that several importers recognise equally well, so that a client
+// can ask the user to choose one of the candidates and post the input again
+// with it as format.
+const codeImporterNeeded = "importer_needed"
+
+// codePreviewOutdated marks a 409 from confirming an import whose preview
+// no longer matches what it would change, so that a client can tell the
+// user to review a fresh preview.
+const codePreviewOutdated = "preview_outdated"
 
 func hostErrorCode(err error) (string, bool) {
 	switch {
@@ -458,9 +563,9 @@ func hostErrorCode(err error) (string, bool) {
 // importRequest is what a POST to /imports carries besides its query.
 type importRequest struct {
 	input []byte
-	// format, source and host are the form fields of that name, empty when
-	// the body is no form or the form leaves them out.
-	format, source, host string
+	// format, source, host and network are the form fields of that name,
+	// empty when the body is no form or the form leaves them out.
+	format, source, host, network string
 	// fileName is the name of the uploaded file, empty unless the input
 	// came as a multipart file part.
 	fileName string
@@ -511,7 +616,7 @@ func readURLEncoded(body io.Reader) (importRequest, error) {
 	if form.Has("file") || !form.Has("text") {
 		return importRequest{}, errFileAndText
 	}
-	return importRequest{input: []byte(form.Get("text")), format: form.Get("format"), source: form.Get("source"), host: form.Get("host")}, nil
+	return importRequest{input: []byte(form.Get("text")), format: form.Get("format"), source: form.Get("source"), host: form.Get("host"), network: form.Get("network")}, nil
 }
 
 // readMultipart streams the parts of body one after the other, so that no
@@ -533,7 +638,7 @@ func readMultipart(body io.Reader, boundary string) (importRequest, error) {
 		}
 		name := p.FormName()
 		switch name {
-		case "file", "text", "format", "source", "host":
+		case "file", "text", "format", "source", "host", "network":
 		default:
 			continue
 		}
@@ -557,6 +662,8 @@ func readMultipart(body io.Reader, boundary string) (importRequest, error) {
 			in.source = string(v)
 		case "host":
 			in.host = string(v)
+		case "network":
+			in.network = string(v)
 		}
 	}
 	if !seenInput {
@@ -578,7 +685,7 @@ func (s *Server) pickImporter(w http.ResponseWriter, format string, input []byte
 	}
 	m, err := s.importers.Detect(input)
 	if amb, ok := errors.AsType[*importer.AmbiguousError](err); ok {
-		writeJSON(w, http.StatusConflict, ambiguousJSON{Error: err.Error() + "; name one with the parameter format", Candidates: amb.Candidates})
+		writeJSON(w, http.StatusConflict, ambiguousJSON{Error: err.Error() + "; name one with the parameter format", Code: codeImporterNeeded, Candidates: amb.Candidates})
 		return nil, false
 	}
 	if err != nil {
@@ -597,7 +704,7 @@ func (s *Server) getImport(w http.ResponseWriter, r *http.Request) {
 	s.formatsMu.Lock()
 	format := s.formats[staged.ID]
 	s.formatsMu.Unlock()
-	writeJSON(w, http.StatusOK, importJSON{staged.ID, format, staged.Source, staged.Preview})
+	writeJSON(w, http.StatusOK, importJSON{staged.ID, format, staged.Source, staged.Preview, staged.Notes})
 }
 
 func (s *Server) confirmImport(w http.ResponseWriter, r *http.Request) {
@@ -619,7 +726,7 @@ func (s *Server) confirmImport(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, merge.ErrUnknownImport):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, merge.ErrPreviewOutdated):
-		writeError(w, http.StatusConflict, err.Error()+"; post the input again for a fresh preview")
+		writeJSON(w, http.StatusConflict, errorJSON{Error: err.Error() + "; post the input again for a fresh preview", Code: codePreviewOutdated})
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}

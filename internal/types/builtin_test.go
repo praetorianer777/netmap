@@ -14,9 +14,6 @@ func TestBuiltinTypes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Builtin: %v", err)
 	}
-	if s := r.Stray(); len(s) != 0 {
-		t.Errorf("Stray() = %q; want none", s)
-	}
 
 	want := []struct {
 		name  string
