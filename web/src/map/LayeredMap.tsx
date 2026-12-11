@@ -6,19 +6,22 @@ import {
 	type Location,
 } from "../api";
 import { LAYERS } from "./filter";
+import { ElementPanel } from "./ElementPanel";
 import { LayerSwitches } from "./LayerSwitches";
 import { LocationPanel } from "./LocationPanel";
 import { SiteSwitches } from "./SiteSwitches";
-import { TopologyMap } from "./TopologyMap";
+import { type SelectedElement, TopologyMap } from "./TopologyMap";
 
 const noLocations: Location[] = [];
 
 /**
- * The map with the layer and site switches and the location panel beside
- * it; all layers start switched on and no site starts collapsed. Locations
- * created and nodes placed in the panel show on the map at once. With every
- * layer switched off, a message takes the map's place; the map stays
- * mounted so it keeps its state.
+ * The map with the layer and site switches, the location panel and the
+ * panel of the selected element beside it; all layers start switched on
+ * and no site starts collapsed. Locations created and nodes placed in the
+ * panel show on the map at once; an element removed in its panel leaves the
+ * map, which reads the graph again. With every layer switched off, a
+ * message takes the map's place; the map stays mounted so it keeps its
+ * state.
  */
 export function LayeredMap() {
 	const [layers, setLayers] = useState<ReadonlySet<Layer>>(
@@ -29,6 +32,8 @@ export function LayeredMap() {
 		() => new Set(),
 	);
 	const [selected, setSelected] = useState<string>();
+	const [element, setElement] = useState<SelectedElement>();
+	const [generation, setGeneration] = useState(0);
 	const [placements, setPlacements] = useState<ReadonlyMap<string, string>>(
 		() => new Map(),
 	);
@@ -68,6 +73,12 @@ export function LayeredMap() {
 		[],
 	);
 
+	const removed = useCallback(() => {
+		setSelected(undefined);
+		setElement(undefined);
+		setGeneration((g) => g + 1);
+	}, []);
+
 	return (
 		<div className="flex h-full">
 			<aside className="w-56 shrink-0 overflow-y-auto border-r border-slate-200">
@@ -85,6 +96,7 @@ export function LayeredMap() {
 						onPlaced={placed}
 					/>
 				)}
+				<ElementPanel selected={element} onRemoved={removed} />
 			</aside>
 			{layers.size === 0 && (
 				<p
@@ -96,12 +108,14 @@ export function LayeredMap() {
 			)}
 			<div className="min-w-0 flex-1" hidden={layers.size === 0}>
 				<TopologyMap
+					key={generation}
 					layers={layers}
 					locations={Array.isArray(locations) ? locations : noLocations}
 					collapsedSites={collapsed}
 					onExpandSite={expand}
 					placements={placements}
 					onSelectNode={setSelected}
+					onSelectElement={setElement}
 				/>
 			</div>
 		</div>

@@ -96,7 +96,7 @@ types:
 		value("span-id", "SP-1")); err != nil {
 		t.Errorf("span with span-id: %v", err)
 	}
-	if err := g.RemoveAttr("x1", "span-id", graph.Observed); !errors.Is(err, graph.ErrMissingRequired) {
+	if err := g.RemoveAttr("x1", "span-id", graph.Observed, ""); !errors.Is(err, graph.ErrMissingRequired) {
 		t.Errorf("removing the last span-id value: got %v; want ErrMissingRequired", err)
 	}
 

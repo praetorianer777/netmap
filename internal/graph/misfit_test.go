@@ -174,9 +174,9 @@ func TestMisfitsAndSetType(t *testing.T) {
 	})
 
 	t.Run("a misfit can be removed", func(t *testing.T) {
-		must(g.RemoveLink("l"))
-		must(g.RemoveNode("c"))
-		must(g.RemoveNode("d"))
+		must(g.RemoveLink("l", ""))
+		must(g.RemoveNode("c", ""))
+		must(g.RemoveNode("d", ""))
 	})
 
 	if got := g.Misfits(); len(got) != 1 || got[0].ID != "b" {

@@ -12,7 +12,7 @@ import {
   type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { fetchGraph, type Graph, type Layer, type Location } from '../api';
+import { fetchGraph, type ElementKind, type Graph, type Layer, type Location } from '../api';
 import { collapse, collapsedVisible } from './collapse';
 import { ElementNode, layerFill } from './ElementNode';
 import { LAYERS, showNode, visibleElements } from './filter';
@@ -40,6 +40,13 @@ export interface TopologyMapProps {
   placements?: ReadonlyMap<string, string>;
   /** Called with the ID of the node the user selects, and with undefined when the selection ends or is no node. */
   onSelectNode?: (nodeId: string | undefined) => void;
+  /** Called with the node or link the user selects, and with undefined when the selection ends or is neither. */
+  onSelectElement?: (element: SelectedElement | undefined) => void;
+}
+
+export interface SelectedElement {
+  kind: ElementKind;
+  id: string;
 }
 
 const keepPositions: OnNodeDrag<ElementNodeType> = (_event, _node, dragged) => {
@@ -73,6 +80,7 @@ export function TopologyMap({
   onExpandSite,
   placements = noPlacements,
   onSelectNode,
+  onSelectElement,
 }: TopologyMapProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState<ElementNodeType>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
@@ -123,19 +131,26 @@ export function TopologyMap({
     }
   };
   const isNode = (id: string | undefined) => (id !== undefined && graph?.nodes.some((n) => n.id === id) ? id : undefined);
+  const select = (id: string | undefined) => {
+    const node = isNode(id);
+    onSelectNode?.(node);
+    if (node !== undefined) onSelectElement?.({ kind: 'node', id: node });
+    else if (id !== undefined && graph?.links.some((l) => l.id === id)) onSelectElement?.({ kind: 'link', id });
+    else onSelectElement?.(undefined);
+  };
   const paneClick = (event: MouseEvent) => {
     const id = overview ? pick.current?.(event.clientX, event.clientY) : undefined;
     if (id === undefined) shown.clear();
     else shown.select(event, { id });
-    onSelectNode?.(isNode(id));
+    select(id);
   };
   const nodeClick = (event: MouseEvent, n: ElementNodeType) => {
     shown.select(event, n);
-    onSelectNode?.(isNode(n.id));
+    select(n.id);
   };
   const edgeClick = (event: MouseEvent, e: Edge) => {
     shown.select(event, e);
-    onSelectNode?.(undefined);
+    select(e.id);
   };
 
   useEffect(() => {
@@ -167,10 +182,11 @@ export function TopologyMap({
       setNodes((ns) => (ns.some((n) => n.selected) ? ns.map((n) => ({ ...n, selected: false })) : ns));
       setEdges((es) => (es.some((e) => e.selected) ? es.map((e) => ({ ...e, selected: false })) : es));
       onSelectNode?.(undefined);
+      onSelectElement?.(undefined);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [clear, setNodes, setEdges, onSelectNode]);
+  }, [clear, setNodes, setEdges, onSelectNode, onSelectElement]);
 
   if (status === 'loading') {
     return <p className="p-4 text-slate-500">Loading the map…</p>;
