@@ -1,11 +1,13 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
+import type { Session } from "./api";
+import { SignInGate } from "./auth/SignInGate";
 import { DiscoverPanel } from "./discover/DiscoverPanel";
 import { ImportForm } from "./import/ImportForm";
 import { LayeredMap } from "./map/LayeredMap";
 
-function App() {
+function App({ session, signOut }: { session: Session; signOut: () => void }) {
 	const [discovering, setDiscovering] = useState(false);
 	// Remounting the map makes it read the graph again after an import.
 	const [mapGeneration, setMapGeneration] = useState(0);
@@ -28,6 +30,18 @@ function App() {
 				>
 					Discover
 				</button>
+				{session.signInRequired && (
+					<span className="flex items-center gap-3 text-sm text-slate-700">
+						{session.name}
+						<button
+							type="button"
+							className="rounded border border-slate-300 px-2 py-0.5"
+							onClick={signOut}
+						>
+							Sign out
+						</button>
+					</span>
+				)}
 			</header>
 			<div className="flex flex-1">
 				<main className="flex-1">
@@ -45,6 +59,8 @@ function App() {
 
 createRoot(document.getElementById("root")!).render(
 	<StrictMode>
-		<App />
+		<SignInGate>
+			{(session, signOut) => <App session={session} signOut={signOut} />}
+		</SignInGate>
 	</StrictMode>,
 );
