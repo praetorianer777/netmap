@@ -99,10 +99,11 @@ func (p Plan) Empty() bool {
 // fragment node matches a graph node of the same type when, for every
 // attribute of at least one of those keys, a value the fragment gives (in
 // either state) equals a value the graph node holds (in either state). A
-// key counts only when the fragment node gives a value for each of its
-// attributes; a partly given key matches nothing. Values are compared
-// exactly. Links match the same way among links, and a matched link must
-// connect the nodes the fragment link's ends merge into.
+// key counts only when the fragment node gives a value that is not empty
+// for each of its attributes; a partly given key matches nothing, and empty
+// values match nothing. Values are compared exactly. Links match the same
+// way among links, and a matched link must connect the nodes the fragment
+// link's ends merge into.
 //
 // A fragment element that matches nothing becomes a new element whose ID
 // is derived from its type and the values of the first identity key, in
@@ -113,8 +114,8 @@ func (p Plan) Empty() bool {
 // first in the fragment is used.
 //
 // Compute checks everything Apply would check: types, attribute names,
-// values, states and sources, required attributes of new elements, link
-// ends and rides-over cycles. It returns an error, and no plan, when a
+// values, states and sources, required attributes (an empty value counts
+// as missing), link ends and rides-over cycles. It returns an error, and no plan, when a
 // check fails, when a fragment element matches more than one graph element
 // (ErrAmbiguous, or ErrKeysDisagree when no single key matches them all),
 // when two fragment elements of one type share the values of an identity
@@ -163,8 +164,8 @@ type planned struct {
 	id   identity
 }
 
-// identity holds, per attribute of any identity key, the values an element
-// carries in either state.
+// identity holds, per attribute of any identity key, the values that are
+// not empty an element carries in either state.
 type identity map[string][]string
 
 // sharesKey reports whether a and b share a value for every attribute of
@@ -226,6 +227,9 @@ func (c *computer) node(e importer.NodeEntry) error {
 		c.p.Nodes = append(c.p.Nodes, NodeChange{From: e.Node.ID, New: true, Node: n, Attrs: slices.Clone(e.Attrs)})
 		return nil
 	}
+	if err := c.checkRequired(n.ID, match, t, e.Attrs); err != nil {
+		return err
+	}
 	existing, _ := c.g.Node(match)
 	c.p.IDs[n.ID] = match
 	c.p.Nodes = append(c.p.Nodes, NodeChange{From: n.ID, Node: existing, Attrs: c.changed(match, e.Attrs)})
@@ -265,6 +269,9 @@ func (c *computer) link(e importer.LinkEntry) error {
 	if existing.A != l.A || existing.B != l.B {
 		return fmt.Errorf("fragment link %q matches %q: %w: fragment connects %q and %q, graph connects %q and %q",
 			l.ID, match, ErrEndsDiffer, l.A, l.B, existing.A, existing.B)
+	}
+	if err := c.checkRequired(l.ID, match, t, e.Attrs); err != nil {
+		return err
 	}
 	c.p.IDs[l.ID] = match
 	c.p.Links = append(c.p.Links, LinkChange{From: l.ID, Link: existing, Attrs: c.changed(match, e.Attrs)})
@@ -357,7 +364,7 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 	}
 	id := identity{}
 	for _, a := range attrs {
-		if identityAttr(t, a.Name) {
+		if a.Value != "" && identityAttr(t, a.Name) {
 			id[a.Name] = append(id[a.Name], a.Value)
 		}
 	}
@@ -418,7 +425,7 @@ func (c *computer) graphIdentity(id graph.ID, t types.Type) identity {
 			}
 			out[k] = nil
 			for _, s := range []graph.State{graph.Intended, graph.Observed} {
-				if v, ok := c.g.Attr(id, s, k); ok {
+				if v, ok := c.g.Attr(id, s, k); ok && v.Value != "" {
 					out[k] = append(out[k], v.Value)
 				}
 			}
@@ -456,8 +463,26 @@ func (c *computer) checkNew(from graph.ID, t types.Type, layer graph.Layer, attr
 	if !layer.Valid() {
 		return fmt.Errorf("fragment element %q: %w: %q", from, graph.ErrInvalidLayer, layer)
 	}
+	return c.checkRequired(from, "", t, attrs)
+}
+
+// checkRequired reports ErrMissingRequired when the element that the
+// fragment element from gives attrs would be left without a value that is
+// not empty for an attribute t marks as required. A value in attrs replaces
+// the value of the graph element id in the same state; id is "" for a new
+// element.
+func (c *computer) checkRequired(from, id graph.ID, t types.Type, attrs []graph.AttrValue) error {
 	for _, name := range c.reg.Required(t.Name) {
-		if !slices.ContainsFunc(attrs, func(a graph.AttrValue) bool { return a.Name == name }) {
+		filled := false
+		for _, s := range []graph.State{graph.Intended, graph.Observed} {
+			i := slices.IndexFunc(attrs, func(a graph.AttrValue) bool { return a.Name == name && a.State == s })
+			if i >= 0 {
+				filled = filled || attrs[i].Value != ""
+			} else if v, ok := c.g.Attr(id, s, name); ok {
+				filled = filled || v.Value != ""
+			}
+		}
+		if !filled {
 			return fmt.Errorf("fragment element %q: %w: %q of type %q", from, graph.ErrMissingRequired, name, t.Name)
 		}
 	}

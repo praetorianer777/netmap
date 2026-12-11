@@ -34,8 +34,9 @@ var (
 	// ErrInvalidValue reports an attribute value that does not match the
 	// value type declared for the attribute.
 	ErrInvalidValue = errors.New("invalid value")
-	// ErrMissingRequired reports a node or link added without a value for
-	// an attribute its type marks as required.
+	// ErrMissingRequired reports a node or link that would be left without
+	// a value, or with only empty values, for an attribute its type marks
+	// as required.
 	ErrMissingRequired = errors.New("missing required attribute")
 	// ErrDuplicateValue reports an attribute given twice in the same state
 	// among the initial values of a node or link.
@@ -125,8 +126,8 @@ func New(types Types) *Graph {
 // ErrUndefinedType when n's type is not a defined node type, an error of
 // SetAttr when a value in attrs is not acceptable, ErrDuplicateValue when
 // attrs names one attribute twice in the same state, or ErrMissingRequired
-// when attrs holds neither an intended nor an observed value for an
-// attribute that n's type marks as required.
+// when attrs holds neither an intended nor an observed value that is not
+// empty for an attribute that n's type marks as required.
 func (g *Graph) AddNode(n Node, attrs ...AttrValue) error {
 	if err := g.checkNewID("node", n.ID); err != nil {
 		return err
