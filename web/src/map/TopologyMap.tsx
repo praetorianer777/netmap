@@ -16,7 +16,7 @@ import { fetchGraph, type Graph, type Layer, type Location } from '../api';
 import { collapse, collapsedVisible } from './collapse';
 import { ElementNode, layerFill } from './ElementNode';
 import { LAYERS, showNode, visibleElements } from './filter';
-import { layout, type ElementNode as ElementNodeType } from './layout';
+import { drawableLinks, layout, type ElementNode as ElementNodeType } from './layout';
 import { OVERVIEW_MIN_NODES, OverviewCanvas, type NodeAt } from './OverviewCanvas';
 import { deletePositions, fetchPositions, placeStored, savePositions } from './positions';
 import { useCollapsedSites } from './useCollapsedSites';
@@ -55,8 +55,10 @@ const keepPositions: OnNodeDrag<ElementNodeType> = (_event, _node, dragged) => {
  * muted. Each site in collapsedSites shows as one node, placed where its
  * members stand and never stored; double-clicking it asks onExpandSite to
  * expand it. Nodes in placements count as placed there when sites collapse.
+ * Escape ends the selection, as a click on the empty map does.
  * Selecting a node or link highlights what it rides over and tells
- * onSelectNode which node, if any, is selected. A
+ * onSelectNode which node, if any, is selected. Links with an end that is
+ * not in the graph are left out, and the map says how many. A
  * large graph zoomed out is drawn on a canvas, where nodes keep their place
  * but are neither labelled nor draggable.
  * Resetting the layout deletes the stored positions of all nodes, or of the
@@ -74,6 +76,7 @@ export function TopologyMap({
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | Error>('loading');
   const [graph, setGraph] = useState<Graph>();
+  const leftOut = useMemo(() => (graph ? graph.links.length - drawableLinks(graph).length : 0), [graph]);
   const placed = useMemo(() => withPlacements(graph, placements), [graph, placements]);
   const view = useMemo(() => collapse(placed ?? noGraph, locations, collapsedSites), [placed, locations, collapsedSites]);
   const sited = useCollapsedSites(view, edges, setNodes, onExpandSite);
@@ -154,6 +157,19 @@ export function TopologyMap({
     return () => ctl.abort();
   }, [setNodes, setEdges]);
 
+  const { clear } = shown;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      clear();
+      setNodes((ns) => (ns.some((n) => n.selected) ? ns.map((n) => ({ ...n, selected: false })) : ns));
+      setEdges((es) => (es.some((e) => e.selected) ? es.map((e) => ({ ...e, selected: false })) : es));
+      onSelectNode?.(undefined);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [clear, setNodes, setEdges, onSelectNode]);
+
   if (status === 'loading') {
     return <p className="p-4 text-slate-500">Loading the map…</p>;
   }
@@ -210,6 +226,11 @@ export function TopologyMap({
       {!overview && <MiniMap pannable zoomable nodeColor={(n) => layerFill[(n as ElementNodeType).data.layer]} />}
       {large && (
         <OverviewCanvas nodes={shown.nodes} edges={shown.edges} active={overview} onOverview={setZoomedOut} pick={pick} />
+      )}
+      {leftOut > 0 && (
+        <Panel position="top-center" role="status" className="rounded bg-amber-50 px-3 py-1 text-sm text-amber-800 shadow">
+          Left out {leftOut === 1 ? '1 link' : `${leftOut} links`} whose end node is missing.
+        </Panel>
       )}
     </ReactFlow>
   );
