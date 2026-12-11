@@ -72,6 +72,24 @@ export async function savePositions(
 }
 
 /**
+ * Deletes the stored positions of the nodes ids, or of every node when ids
+ * is undefined. An empty ids deletes nothing and sends no request.
+ */
+export async function deletePositions(ids?: readonly string[]): Promise<void> {
+	if (ids?.length === 0) {
+		return;
+	}
+	const query =
+		ids === undefined
+			? "all=true"
+			: ids.map((id) => `node=${encodeURIComponent(id)}`).join("&");
+	const res = await fetch(`${url}?${query}`, { method: "DELETE" });
+	if (!res.ok) {
+		throw new Error(`DELETE ${url}: ${res.status} ${res.statusText}`);
+	}
+}
+
+/**
  * Moves every node that has a stored position there; the others keep the
  * position the layout gave them.
  */
