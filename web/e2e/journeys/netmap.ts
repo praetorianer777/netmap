@@ -221,6 +221,37 @@ export async function importCapture(
 	expect(confirmed.status(), await confirmed.text()).toBe(204);
 }
 
+/**
+ * The map node of the given type whose attribute name holds value, found
+ * through GET /api/v1/graph so that the journey does not depend on how the
+ * server derives node IDs.
+ */
+export async function mapNodeWith(
+	page: Page,
+	request: APIRequestContext,
+	url: string,
+	type: string,
+	name: string,
+	value: string,
+): Promise<Locator> {
+	const res = await request.get(`${url}/api/v1/graph`);
+	expect(res.status(), await res.text()).toBe(200);
+	const graph = (await res.json()) as {
+		nodes: { id: string; type: string; attrs: { name: string; value: string }[] }[];
+	};
+	const ids = graph.nodes
+		.filter(
+			(n) =>
+				n.type === type &&
+				n.attrs.some((a) => a.name === name && a.value === value),
+		)
+		.map((n) => n.id);
+	expect(ids, `${type} nodes with ${name} ${value}`).toHaveLength(1);
+	return page.locator(
+		`.react-flow__node[data-id=${JSON.stringify(ids[0])}]`,
+	);
+}
+
 /** The node on the map labelled label. */
 export function mapNode(page: Page, label: string): Locator {
 	return page
