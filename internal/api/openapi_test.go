@@ -16,16 +16,30 @@ type document struct {
 	} `json:"servers"`
 	Paths      map[string]map[string]operation `json:"paths"`
 	Components struct {
-		Schemas map[string]*schema `json:"schemas"`
+		Schemas   map[string]*schema   `json:"schemas"`
+		Responses map[string]*response `json:"responses"`
 	} `json:"components"`
 }
 
 type operation struct {
-	Responses map[string]struct {
-		Content map[string]struct {
-			Schema *schema `json:"schema"`
-		} `json:"content"`
-	} `json:"responses"`
+	Responses map[string]*response `json:"responses"`
+}
+
+type response struct {
+	Ref     string `json:"$ref"`
+	Content map[string]struct {
+		Schema *schema `json:"schema"`
+	} `json:"content"`
+}
+
+// response returns the response of op for status, following a $ref into
+// the document's components.
+func (d *document) response(op operation, status string) (*response, bool) {
+	r, ok := op.Responses[status]
+	if ok && r.Ref != "" {
+		r, ok = d.Components.Responses[strings.TrimPrefix(r.Ref, "#/components/responses/")]
+	}
+	return r, ok
 }
 
 // schema is the subset of JSON Schema the document uses.
