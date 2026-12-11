@@ -66,6 +66,7 @@ type discoveryRun struct {
 	state      string
 	progress   discovery.Progress
 	importID   string
+	reason     discovery.Reason
 	err        string
 	cancel     context.CancelFunc
 }
@@ -99,6 +100,7 @@ type discoveryJSON struct {
 	DevicesTotal   int               `json:"devicesTotal"`
 	Errors         []deviceErrorJSON `json:"errors"`
 	Import         string            `json:"import,omitempty"`
+	Reason         discovery.Reason  `json:"reason,omitempty"`
 	Error          string            `json:"error,omitempty"`
 }
 
@@ -258,23 +260,35 @@ func (s *Server) finishDiscovery(run *discoveryRun, staged merge.Staged, devErrs
 	defer d.mu.Unlock()
 	run.finishedAt = time.Now().UTC()
 	run.progress.Errors = devErrs
-	switch {
+	switch reason := discovery.Why(err); {
 	case run.state == discoveryCancelled:
 		if err == nil {
 			s.pending.Discard(staged.ID)
 		}
+		run.cancelled()
 	case err == nil:
 		run.state = discoveryDone
 		run.importID = staged.ID
 		s.formatsMu.Lock()
 		s.formats[staged.ID] = discoveryImporter
 		s.formatsMu.Unlock()
-	case errors.Is(err, context.Canceled):
-		run.state = discoveryCancelled
+	case reason == discovery.Cancelled:
+		run.cancelled()
+	case reason == discovery.NothingFound:
+		run.state = discoveryFailed
+		run.reason = reason
+		run.err = "found no device, interface or link; nothing was staged"
 	default:
 		run.state = discoveryFailed
+		run.reason = reason
 		run.err = err.Error()
 	}
+}
+
+func (run *discoveryRun) cancelled() {
+	run.state = discoveryCancelled
+	run.reason = discovery.Cancelled
+	run.err = "cancelled before it finished; nothing was staged"
 }
 
 // json must be called with the discoveries' mu held.
@@ -290,6 +304,7 @@ func (run *discoveryRun) json() discoveryJSON {
 		DevicesTotal:   run.progress.Total,
 		Errors:         []deviceErrorJSON{},
 		Import:         run.importID,
+		Reason:         run.reason,
 		Error:          run.err,
 	}
 	if !run.finishedAt.IsZero() {
@@ -325,7 +340,7 @@ func (s *Server) cancelDiscovery(w http.ResponseWriter, r *http.Request) {
 	var out discoveryJSON
 	running := ok && run.state == discoveryRunning
 	if running {
-		run.state = discoveryCancelled
+		run.cancelled()
 		run.cancel()
 	}
 	if ok {
