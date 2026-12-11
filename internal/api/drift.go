@@ -19,6 +19,9 @@ type driftJSON struct {
 	// that state.
 	Intended *datedValueJSON `json:"intended,omitempty"`
 	Observed *datedValueJSON `json:"observed,omitempty"`
+	// NotYetObserved is true when the observed value is older than the
+	// intended value.
+	NotYetObserved bool `json:"notYetObserved"`
 }
 
 type datedValueJSON struct {
@@ -53,7 +56,7 @@ func (s *Server) getDrift(w http.ResponseWriter, r *http.Request) {
 	out := driftReportJSON{Drift: []driftJSON{}}
 	s.mu.RLock()
 	for _, d := range s.g.DriftOf(q) {
-		dj := driftJSON{ID: d.ID, Name: d.Name, Kind: d.Kind}
+		dj := driftJSON{ID: d.ID, Name: d.Name, Kind: d.Kind, NotYetObserved: d.NotYetObserved}
 		if d.Intended.Source != "" {
 			in := s.datedValue(d.ID, d.Name, graph.Intended, d.Intended)
 			dj.Intended = &in
