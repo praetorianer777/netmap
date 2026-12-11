@@ -17,6 +17,7 @@ import { collapse, collapsedVisible } from './collapse';
 import { ElementNode, layerFill } from './ElementNode';
 import { LAYERS, showNode, visibleElements } from './filter';
 import { drawableLinks, layout, type ElementNode as ElementNodeType } from './layout';
+import { LinkLayer, type LinkAt } from './LinkLayer';
 import { OVERVIEW_MIN_NODES, OverviewCanvas, type NodeAt } from './OverviewCanvas';
 import { deletePositions, fetchPositions, placeStored, savePositions } from './positions';
 import { useCollapsedSites } from './useCollapsedSites';
@@ -69,7 +70,8 @@ const keepPositions: OnNodeDrag<ElementNodeType> = (_event, _node, dragged) => {
  * with an end that is not in the graph are left out, and the map says how
  * many. A
  * large graph zoomed out is drawn on a canvas, where nodes keep their place
- * but are neither labelled nor draggable.
+ * but are neither labelled nor draggable; zoomed in, its links are drawn as
+ * one layer under the nodes and selected by clicking the pane.
  * Resetting the layout deletes the stored positions of all nodes, or of the
  * selected ones, and places those nodes where the automatic layout puts them.
  */
@@ -105,11 +107,21 @@ export function TopologyMap({
   const overview = large && zoomedOut;
   // In the overview React Flow keeps the nodes, hidden, to fit the view to
   // them, but no edges: it would track hidden edges in view on every frame.
+  // Zoomed in, a large map's links are drawn by LinkLayer for the same reason.
   const drawn = useMemo(
-    () => (overview ? { nodes: shown.nodes.map((n) => ({ ...n, hidden: true })), edges: [] } : shown),
-    [overview, shown],
+    () =>
+      overview
+        ? { nodes: shown.nodes.map((n) => ({ ...n, hidden: true })), edges: [] }
+        : large
+          ? { nodes: shown.nodes, edges: [] }
+          : shown,
+    [overview, large, shown],
   );
   const pick = useRef<NodeAt>(undefined);
+  const pickLink = useRef<LinkAt>(undefined);
+  const selectLink = (id: string | undefined) => {
+    if (large) setEdges((es) => es.map((e) => (e.id === id ? { ...e, selected: true } : e.selected ? { ...e, selected: false } : e)));
+  };
   const [resetError, setResetError] = useState<Error>();
   const selectedNodes = nodes.filter((n) => n.selected && n.data.site === undefined).map((n) => n.id);
   const resetLayout = async (ids?: string[]) => {
@@ -139,12 +151,20 @@ export function TopologyMap({
     else onSelectElement?.(undefined);
   };
   const paneClick = (event: MouseEvent) => {
+    const link = overview ? undefined : pickLink.current?.(event.clientX, event.clientY);
+    if (link) {
+      edgeClick(event, link);
+      selectLink(link.id);
+      return;
+    }
+    selectLink(undefined);
     const id = overview ? pick.current?.(event.clientX, event.clientY) : undefined;
     if (id === undefined) shown.clear();
     else shown.select(event, { id });
     select(id);
   };
   const nodeClick = (event: MouseEvent, n: ElementNodeType) => {
+    selectLink(undefined);
     shown.select(event, n);
     select(n.id);
   };
@@ -254,6 +274,7 @@ export function TopologyMap({
           </button>
         </Panel>
       )}
+      {large && !overview && <LinkLayer nodes={shown.nodes} edges={shown.edges} pick={pickLink} />}
       {large && (
         <OverviewCanvas nodes={shown.nodes} edges={shown.edges} active={overview} onOverview={setZoomedOut} pick={pick} />
       )}
