@@ -47,11 +47,12 @@ func TestAttributeCheckedAgainstType(t *testing.T) {
 			{ID: "sw1", Type: "switch", Layer: graph.Physical},
 			{ID: "sw2", Type: "switch", Layer: graph.Physical},
 		} {
-			if err := g.AddNode(n); err != nil {
+			if err := g.AddNode(n, graph.AttrValue{Name: "hostname", State: graph.Intended, Value: string(n.ID), Source: "importer:netplan"}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if err := g.AddLink(graph.Link{ID: "c1", Type: "cable", Layer: graph.Physical, A: "sw1", B: "sw2"}); err != nil {
+		if err := g.AddLink(graph.Link{ID: "c1", Type: "cable", Layer: graph.Physical, A: "sw1", B: "sw2"},
+			graph.AttrValue{Name: "label", State: graph.Intended, Value: "c1", Source: "importer:netplan"}); err != nil {
 			t.Fatal(err)
 		}
 		return g

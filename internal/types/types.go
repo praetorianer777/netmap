@@ -58,6 +58,8 @@ type Attribute struct {
 	// definition names none.
 	Type ValueType
 	// Required marks an attribute that every element of the type must carry.
+	// It is true for every attribute of the identity key of a type that has
+	// only one, whether or not the definition marks it required.
 	Required bool
 }
 
@@ -311,6 +313,13 @@ func (d typeDoc) parse() (Type, error) {
 			}
 		}
 		t.Identity = append(t.Identity, slices.Clone(key))
+	}
+	// With several keys an element may be identified by any one of them
+	// (NETMAP-R56), so only the attributes of a sole key are required.
+	for i, a := range t.Attributes {
+		if len(t.Identity) == 1 && slices.Contains(t.Identity[0], a.Name) {
+			t.Attributes[i].Required = true
+		}
 	}
 	return t, nil
 }
