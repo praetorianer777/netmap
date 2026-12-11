@@ -359,6 +359,7 @@ type importJSON struct {
 
 type ambiguousJSON struct {
 	Error      string   `json:"error"`
+	Code       string   `json:"code"`
 	Candidates []string `json:"candidates"`
 }
 
@@ -426,6 +427,12 @@ const (
 	codeHostMismatch = "host_mismatch"
 	codeHostNotTaken = "host_not_taken"
 )
+
+// codeImporterNeeded is the error code of a 409 from POST /imports for an
+// input that several importers recognise equally well, so that a client
+// can ask the user to choose one of the candidates and post the input again
+// with it as format.
+const codeImporterNeeded = "importer_needed"
 
 func hostErrorCode(err error) (string, bool) {
 	switch {
@@ -562,7 +569,7 @@ func (s *Server) pickImporter(w http.ResponseWriter, format string, input []byte
 	}
 	m, err := s.importers.Detect(input)
 	if amb, ok := errors.AsType[*importer.AmbiguousError](err); ok {
-		writeJSON(w, http.StatusConflict, ambiguousJSON{Error: err.Error() + "; name one with the parameter format", Candidates: amb.Candidates})
+		writeJSON(w, http.StatusConflict, ambiguousJSON{Error: err.Error() + "; name one with the parameter format", Code: codeImporterNeeded, Candidates: amb.Candidates})
 		return nil, false
 	}
 	if err != nil {
