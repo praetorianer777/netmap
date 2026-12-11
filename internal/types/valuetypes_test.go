@@ -162,7 +162,7 @@ types:
 		t.Fatal(err)
 	}
 	for _, a := range [][2]string{{"mac", "02:00:5e:10:00:00:00:01"}, {"address", "fe80::1%eth0"}, {"network", "192.0.2.1/24"}} {
-		if err := g.SetAttr("eth0", graph.Observed, a[0], a[1], "collector:snmp"); !errors.Is(err, graph.ErrInvalidValue) {
+		if err := g.SetAttr("eth0", graph.Intended, a[0], a[1], "user:alice"); !errors.Is(err, graph.ErrInvalidValue) {
 			t.Errorf("SetAttr(%s, %q) = %v, want graph.ErrInvalidValue", a[0], a[1], err)
 		}
 	}
