@@ -272,8 +272,8 @@ func portName(subtype int64, id, desc []byte) port {
 	value := displayString(id)
 	switch subtype {
 	case portSubtypeMAC:
+		p.mac = net.HardwareAddr(id).String()
 		if len(id) == 6 {
-			p.mac = net.HardwareAddr(id).String()
 			value = p.mac
 		}
 	case portSubtypeNetwork:

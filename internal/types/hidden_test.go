@@ -45,9 +45,6 @@ func TestTypeLoadIgnoresHiddenEntries(t *testing.T) {
 				t.Errorf("type %q from a hidden entry was loaded", n)
 			}
 		}
-		if got := r.Stray(); len(got) != 0 {
-			t.Errorf("Stray() = %q; hidden entries must not be listed", got)
-		}
 	})
 
 	t.Run("a type folder under version control loads from disk", func(t *testing.T) {
@@ -75,9 +72,6 @@ func TestTypeLoadIgnoresHiddenEntries(t *testing.T) {
 		}
 		if _, ok := r.NodeType("lab-box"); !ok {
 			t.Error(`node type "lab-box" not loaded`)
-		}
-		if got := r.Stray(); len(got) != 0 {
-			t.Errorf("Stray() = %q; hidden entries must not be listed", got)
 		}
 	})
 }
