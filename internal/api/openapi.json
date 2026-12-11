@@ -2046,6 +2046,78 @@
             }
           }
         }
+      },
+      "delete": {
+        "operationId": "deletePositions",
+        "summary": "Delete node positions.",
+        "description": "Deletes the stored positions of the nodes named by node, or every stored position with all=true, so that the web interface lays those nodes out again. A request must give exactly one of the two. Naming a node without a stored position is not an error. The change is saved before the answer, so after a 204 it survives a restart.",
+        "parameters": [
+          {
+            "name": "node",
+            "in": "query",
+            "required": false,
+            "description": "ID of a node whose position is deleted; repeat it to name several nodes.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "required": false,
+            "description": "true deletes every stored position.",
+            "schema": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "The request gives neither node nor all=true, gives both, gives an empty node or an all other than true.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "description": "The change could not be saved; no position was deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/auto-apply": {

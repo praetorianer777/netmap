@@ -18,7 +18,7 @@ import { ElementNode, layerFill } from './ElementNode';
 import { LAYERS, showNode, visibleElements } from './filter';
 import { drawableLinks, layout, type ElementNode as ElementNodeType } from './layout';
 import { OVERVIEW_MIN_NODES, OverviewCanvas, type NodeAt } from './OverviewCanvas';
-import { fetchPositions, placeStored, savePositions } from './positions';
+import { deletePositions, fetchPositions, placeStored, savePositions } from './positions';
 import { useCollapsedSites } from './useCollapsedSites';
 import { useUnderlayHighlight } from './useUnderlayHighlight';
 
@@ -28,6 +28,8 @@ const noGraph: Graph = { nodes: [], links: [] };
 const noLocations: readonly Location[] = [];
 const noSites: ReadonlySet<string> = new Set();
 const noPlacements: ReadonlyMap<string, string> = new Map();
+const panelButton =
+  'rounded border border-slate-300 bg-white px-2 py-1 text-sm shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50';
 
 export interface TopologyMapProps {
   layers?: ReadonlySet<Layer>;
@@ -62,10 +64,14 @@ const keepPositions: OnNodeDrag<ElementNodeType> = (_event, _node, dragged) => {
  * expand it. Nodes in placements count as placed there when sites collapse.
  * Escape ends the selection, as a click on the empty map does.
  * Selecting a node or link highlights what it rides over and tells
- * onSelectNode which node, if any, is selected. Links with an end that is
- * not in the graph are left out, and the map says how many. A
+ * onSelectNode which node, if any, is selected; a button then switches the
+ * highlight to what rides over the selection, its overlay, and back. Links
+ * with an end that is not in the graph are left out, and the map says how
+ * many. A
  * large graph zoomed out is drawn on a canvas, where nodes keep their place
  * but are neither labelled nor draggable.
+ * Resetting the layout deletes the stored positions of all nodes, or of the
+ * selected ones, and places those nodes where the automatic layout puts them.
  */
 export function TopologyMap({
   layers = allLayers,
@@ -104,6 +110,26 @@ export function TopologyMap({
     [overview, shown],
   );
   const pick = useRef<NodeAt>(undefined);
+  const [resetError, setResetError] = useState<Error>();
+  const selectedNodes = nodes.filter((n) => n.selected && n.data.site === undefined).map((n) => n.id);
+  const resetLayout = async (ids?: string[]) => {
+    if (graph === undefined) return;
+    try {
+      setResetError(undefined);
+      await deletePositions(ids);
+      const laid = await layout(graph);
+      const fresh = new Map(laid.nodes.map((n) => [n.id, n.position]));
+      const reset = ids === undefined ? undefined : new Set(ids);
+      setNodes((prev) =>
+        prev.map((n) => {
+          const at = fresh.get(n.id);
+          return at !== undefined && (reset === undefined || reset.has(n.id)) ? { ...n, position: at } : n;
+        }),
+      );
+    } catch (err: unknown) {
+      setResetError(err instanceof Error ? err : new Error(String(err)));
+    }
+  };
   const isNode = (id: string | undefined) => (id !== undefined && graph?.nodes.some((n) => n.id === id) ? id : undefined);
   const select = (id: string | undefined) => {
     const node = isNode(id);
@@ -194,8 +220,40 @@ export function TopologyMap({
       minZoom={large ? 0.02 : 0.1}
     >
       <Background />
+      <Panel position="top-left" className="flex flex-col items-start gap-1">
+        <div className="flex gap-1">
+          <button type="button" className={panelButton} onClick={() => void resetLayout()}>
+            Reset layout
+          </button>
+          <button
+            type="button"
+            className={panelButton}
+            disabled={selectedNodes.length === 0}
+            onClick={() => void resetLayout(selectedNodes)}
+          >
+            Reset selected
+          </button>
+        </div>
+        {resetError && (
+          <p role="alert" className="rounded bg-white px-2 py-1 text-sm text-red-700 shadow-sm">
+            The layout could not be reset: {resetError.message}
+          </p>
+        )}
+      </Panel>
       <Controls showInteractive={false} fitViewOptions={large ? { includeHiddenNodes: true } : undefined} />
       {!overview && <MiniMap pannable zoomable nodeColor={(n) => layerFill[(n as ElementNodeType).data.layer]} />}
+      {shown.selected !== undefined && (
+        <Panel position="top-right">
+          <button
+            type="button"
+            aria-pressed={shown.direction === 'overlay'}
+            className="rounded border border-slate-300 bg-white px-2 py-1 text-sm shadow-sm hover:bg-slate-50 aria-pressed:bg-sky-100"
+            onClick={() => shown.setDirection(shown.direction === 'overlay' ? 'underlay' : 'overlay')}
+          >
+            Show overlay
+          </button>
+        </Panel>
+      )}
       {large && (
         <OverviewCanvas nodes={shown.nodes} edges={shown.edges} active={overview} onOverview={setZoomedOut} pick={pick} />
       )}
