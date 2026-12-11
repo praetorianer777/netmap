@@ -141,6 +141,32 @@ export async function signIn(name: string, password: string): Promise<Session> {
   return (await res.json()) as Session;
 }
 
+/**
+ * Calls onExpired whenever a request to the API other than one about the
+ * session itself is answered with 401, which after signing in means the
+ * session ended: it expired, netmap restarted or the user was removed.
+ * It watches every fetch, so that requests made outside this module count
+ * too. Returns a function that stops watching.
+ */
+export function watchExpiredSession(onExpired: () => void): () => void {
+  const original = globalThis.fetch;
+  const watched: typeof fetch = async (input, init) => {
+    const res = await original.call(globalThis, input, init);
+    if (res.status === 401 && endsSession(input)) onExpired();
+    return res;
+  };
+  globalThis.fetch = watched;
+  return () => {
+    if (globalThis.fetch === watched) globalThis.fetch = original;
+  };
+}
+
+function endsSession(input: RequestInfo | URL): boolean {
+  const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const path = new URL(raw, globalThis.location?.href ?? 'http://localhost/').pathname;
+  return path.startsWith('/api/') && path !== '/api/v1/session';
+}
+
 export async function signOut(): Promise<void> {
   const res = await fetch('/api/v1/session', { method: 'DELETE' });
   if (!res.ok && res.status !== 401) throw await failure('DELETE', '/api/v1/session', res);

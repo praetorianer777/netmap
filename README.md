@@ -63,7 +63,8 @@ characters; piped in, the first line of standard input is the password).
 Users are kept in `users.json` in the data folder, readable by its owner
 only, with their passwords hashed; a user added while netmap runs can sign
 in at once. The web interface then shows a sign-in form, and a session
-lasts 12 hours or until netmap restarts.
+lasts 12 hours or until netmap restarts. When it ends, the sign-in form
+shows again over the map, and signing in returns you to where you were.
 
 netmap serves plain HTTP, so on the network the password and the session
 cookie travel unencrypted. Until netmap serves TLS itself, put it behind a
