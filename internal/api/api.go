@@ -297,6 +297,8 @@ type attrJSON struct {
 	Value  string      `json:"value"`
 	Source string      `json:"source"`
 	At     time.Time   `json:"at"`
+	// Malformed is why an observed value does not match its value type.
+	Malformed string `json:"malformed,omitempty"`
 }
 
 func (s *Server) getGraph(w http.ResponseWriter, _ *http.Request) {
@@ -348,7 +350,7 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 func (s *Server) node(n graph.Node) nodeJSON {
 	out := nodeJSON{ID: n.ID, Type: n.Type, Layer: n.Layer, Attrs: []attrJSON{}, RidesOver: []graph.ID{}}
 	for _, a := range s.g.Attrs(n.ID) {
-		out.Attrs = append(out.Attrs, attrJSON{a.Name, a.State, a.Value.Value, a.Source, a.At})
+		out.Attrs = append(out.Attrs, attrJSON{a.Name, a.State, a.Value.Value, a.Source, a.At, s.g.Malformed(n.ID, a.State, a.Name)})
 	}
 	out.RidesOver = append(out.RidesOver, s.g.RidesOver(n.ID)...)
 	if loc, ok := s.g.LocationOf(n.ID); ok {
