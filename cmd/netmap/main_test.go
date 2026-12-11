@@ -47,17 +47,21 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
-func TestListenDefaultsToLoopback(t *testing.T) {
-	cfg, err := parseFlags(nil, io.Discard)
-	if err != nil {
-		t.Fatal(err)
-	}
-	host, _, err := net.SplitHostPort(cfg.listen)
-	if err != nil {
-		t.Fatalf("default --listen %q: %v", cfg.listen, err)
-	}
-	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-		t.Errorf("default --listen = %q, want a loopback address", cfg.listen)
+func TestDefaultListenAddressIsLoopback(t *testing.T) {
+	req.Verifies(t, "NETMAP-R80")
+
+	for _, args := range [][]string{nil, {"--listen", ""}, {"--listen="}} {
+		cfg, err := parseFlags(args, io.Discard)
+		if err != nil {
+			t.Fatalf("parseFlags(%q): %v", args, err)
+		}
+		host, _, err := net.SplitHostPort(cfg.listen)
+		if err != nil {
+			t.Fatalf("parseFlags(%q) listen %q: %v", args, cfg.listen, err)
+		}
+		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+			t.Errorf("parseFlags(%q) listen = %q, want a loopback address", args, cfg.listen)
+		}
 	}
 }
 

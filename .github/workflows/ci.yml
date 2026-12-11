@@ -45,6 +45,17 @@ jobs:
       - name: End-to-end tests of the web interface
         working-directory: web
         run: npm run e2e
+      - name: Browser journeys against the built program
+        if: steps.mod.outputs.present == 'true'
+        working-directory: web
+        run: npm run journeys
+      - name: Keep the traces of failed journeys
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: journey-traces
+          path: web/test-results
+          if-no-files-found: ignore
       - name: Vet
         if: steps.mod.outputs.present == 'true'
         run: go vet ./...
@@ -65,7 +76,7 @@ jobs:
         if: always() && steps.mod.outputs.present == 'true'
         run: |
           web=()
-          for report in web/vitest.json web/playwright.json; do
+          for report in web/vitest.json web/playwright.json web/playwright-journeys.json; do
             [[ -f $report ]] && web+=("$report")
           done
           scripts/evidence.sh "${web[@]}" < test.json > requirement-evidence.json && cat requirement-evidence.json
@@ -78,6 +89,7 @@ jobs:
             test.json
             web/vitest.json
             web/playwright.json
+            web/playwright-journeys.json
 
   exciter:
     needs: go
@@ -101,6 +113,7 @@ jobs:
         run: >-
           go run ./scripts/exciter-upload -job go -out junit
           -go evidence/test.json -vitest evidence/web/vitest.json -playwright evidence/web/playwright.json
+          -playwright evidence/web/playwright-journeys.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
