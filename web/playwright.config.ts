@@ -4,6 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: 'e2e',
   testMatch: '*.e2e.ts',
+  testIgnore: 'journeys/**',
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,

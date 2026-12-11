@@ -51,6 +51,9 @@ var (
 	// ErrStrayFile reports a file in the type folder that is neither hidden
 	// nor a type definition file, such as "README.md" or "router.YAML".
 	ErrStrayFile = errors.New("not a type definition file")
+	// ErrInvalidEnds reports ends that a node type declares, or that do not
+	// pair declared attributes one to one.
+	ErrInvalidEnds = errors.New("invalid ends")
 )
 
 // Kind says whether a type describes nodes or links.
@@ -88,6 +91,12 @@ type Type struct {
 	// identified by it. Identity is never empty and no key is empty. The
 	// first key is the type's primary key.
 	Identity [][]string
+	// Ends pairs each attribute of a link type that describes the link's
+	// end A with the attribute that describes the same at end B, such as
+	// a-device with b-device. A link given with its ends in the opposite
+	// order is the same link with the values of each pair swapped. Ends is
+	// empty for node types and for link types whose direction matters.
+	Ends [][2]string
 }
 
 func (t Type) clone() Type {
@@ -96,6 +105,7 @@ func (t Type) clone() Type {
 	for i, k := range t.Identity {
 		t.Identity[i] = slices.Clone(k)
 	}
+	t.Ends = slices.Clone(t.Ends)
 	return t
 }
 
@@ -143,6 +153,14 @@ type typeDoc struct {
 	Layer      string      `yaml:"layer"`
 	Attributes []attrDoc   `yaml:"attributes"`
 	Identity   identityDoc `yaml:"identity"`
+	Ends       *endsDoc    `yaml:"ends"`
+}
+
+// endsDoc lists the attributes that describe end a and, in the same order,
+// those that describe end b of a link type.
+type endsDoc struct {
+	A []string `yaml:"a"`
+	B []string `yaml:"b"`
 }
 
 // identityDoc is the identity of a type as written in a definition file:
@@ -188,15 +206,15 @@ type attrDoc struct {
 // as "README.md", "router.YAML" (extensions are case-sensitive) or a
 // symbolic link to a directory, is a stray file: it is not read, and Load
 // then returns no registry and one error per stray file, in path order,
-// that names it and wraps ErrStrayFile (NETMAP-R115). A file holds a list under the key "types" and
-// may contain several YAML documents. Unknown fields are an error. Load
+// that names it and wraps ErrStrayFile (NETMAP-R115). A file holds a list
+// under the key "types" and may contain several YAML documents. Unknown fields are an error. Load
 // returns no registry if any definition is invalid. It reads every file
 // regardless and joins one error per invalid definition, or per file that
 // cannot be read or parsed; each names the file by its slash-separated
 // path within fsys, such as "optical/fibre.yaml", and the type, and wraps ErrMissingName, ErrUnknownKind, graph.ErrInvalidLayer,
 // ErrUnknownValueType, ErrMissingIdentity, ErrIdentityForm,
 // ErrEmptyIdentityKey, ErrUnknownIdentityKey, ErrOptionalIdentityAttribute,
-// ErrRedundantIdentityKey, ErrDuplicateType or
+// ErrRedundantIdentityKey, ErrInvalidEnds, ErrDuplicateType or
 // ErrDuplicateAttribute.
 func Load(fsys fs.FS) (*Registry, error) {
 	var files, stray []string
@@ -351,7 +369,38 @@ func (d typeDoc) parse() (Type, error) {
 			t.Attributes[i].Required = true
 		}
 	}
+	if d.Ends != nil {
+		ends, err := d.Ends.parse(kind, declared)
+		if err != nil {
+			return Type{}, err
+		}
+		t.Ends = ends
+	}
 	return t, nil
+}
+
+func (d endsDoc) parse(kind Kind, declared map[string]bool) ([][2]string, error) {
+	if kind != Link {
+		return nil, fmt.Errorf("%w: only link types have ends", ErrInvalidEnds)
+	}
+	if len(d.A) == 0 || len(d.A) != len(d.B) {
+		return nil, fmt.Errorf("%w: a names %d attributes, b names %d; both must name the same number, at least one", ErrInvalidEnds, len(d.A), len(d.B))
+	}
+	named := map[string]bool{}
+	var out [][2]string
+	for i := range d.A {
+		for _, name := range []string{d.A[i], d.B[i]} {
+			if !declared[name] {
+				return nil, fmt.Errorf("%w: %q is not a declared attribute", ErrInvalidEnds, name)
+			}
+			if named[name] {
+				return nil, fmt.Errorf("%w: %q is named twice", ErrInvalidEnds, name)
+			}
+			named[name] = true
+		}
+		out = append(out, [2]string{d.A[i], d.B[i]})
+	}
+	return out, nil
 }
 
 func containsAll(key, other []string) bool {
