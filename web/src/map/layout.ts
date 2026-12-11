@@ -12,6 +12,7 @@ export interface ElementData extends Record<string, unknown> {
   site?: string;
   /** Replaces the line "type · layer" under the label. */
   detail?: string;
+  muted?: boolean;
 }
 
 export type ElementNode = Node<ElementData, 'element'>;

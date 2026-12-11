@@ -140,7 +140,8 @@ function remapped<T extends GraphNode>(el: T, ridesOver: string[]): T {
 /**
  * Carries the visibility of the uncollapsed graph over to its collapsed
  * form: a site's node is visible when any of its nodes is, every other node
- * and every link when it was visible before.
+ * and every link when it was visible before. Ends of visible links that are
+ * not visible themselves are muted, as visibleElements mutes them.
  */
 export function collapsedVisible(
 	visible: Visible,
@@ -157,8 +158,14 @@ export function collapsedVisible(
 			nodes.add(n.id);
 		}
 	}
-	const links = new Set(
-		graph.links.filter((l) => visible.links.has(l.id)).map((l) => l.id),
-	);
-	return { nodes, links };
+	const links = new Set<string>();
+	const muted = new Set<string>();
+	for (const l of graph.links) {
+		if (!visible.links.has(l.id)) continue;
+		links.add(l.id);
+		for (const end of [l.a, l.b]) {
+			if (!nodes.has(end)) muted.add(end);
+		}
+	}
+	return { nodes, links, muted };
 }

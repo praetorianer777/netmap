@@ -13,7 +13,7 @@ import '@xyflow/react/dist/style.css';
 import { fetchGraph, type Graph, type Layer, type Location } from '../api';
 import { collapse, collapsedVisible } from './collapse';
 import { ElementNode, layerFill } from './ElementNode';
-import { LAYERS, visibleElements } from './filter';
+import { LAYERS, showNode, visibleElements } from './filter';
 import { layout, type ElementNode as ElementNodeType } from './layout';
 import { useCollapsedSites } from './useCollapsedSites';
 import { useUnderlayHighlight } from './useUnderlayHighlight';
@@ -21,6 +21,7 @@ import { useUnderlayHighlight } from './useUnderlayHighlight';
 const nodeTypes: NodeTypes = { element: ElementNode };
 const allLayers: ReadonlySet<Layer> = new Set(LAYERS);
 const noGraph: Graph = { nodes: [], links: [] };
+const noLocations: readonly Location[] = [];
 const noSites: ReadonlySet<string> = new Set();
 
 export interface TopologyMapProps {
@@ -34,13 +35,14 @@ export interface TopologyMapProps {
  * The map of the network: every node and link of the graph, laid out once
  * when it loads. Users pan, zoom and drag nodes; the new positions live only
  * in this view. Nodes and links off the given layers are hidden, not removed,
- * so the others keep their place. Each site in collapsedSites shows as one
- * node; double-clicking it asks onExpandSite to expand it. Selecting a node
- * or link highlights what it rides over.
+ * so the others keep their place; a node off the layers that ends a shown link
+ * is drawn muted. Each site in collapsedSites shows as one node;
+ * double-clicking it asks onExpandSite to expand it. Selecting a node or link
+ * highlights what it rides over.
  */
 export function TopologyMap({
   layers = allLayers,
-  locations = [],
+  locations = noLocations,
   collapsedSites = noSites,
   onExpandSite,
 }: TopologyMapProps) {
@@ -54,7 +56,7 @@ export function TopologyMap({
     () => collapsedVisible(visibleElements(graph ?? noGraph, layers), view),
     [graph, layers, view],
   );
-  const layeredNodes = useMemo(() => nodes.map((n) => ({ ...n, hidden: !visible.nodes.has(n.id) })), [nodes, visible]);
+  const layeredNodes = useMemo(() => nodes.map((n) => showNode(n, visible)), [nodes, visible]);
   const layeredEdges = useMemo(
     () => sited.edges.map((e) => ({ ...e, hidden: !visible.links.has(e.id) })),
     [sited.edges, visible],

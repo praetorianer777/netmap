@@ -130,16 +130,30 @@ describe("collapsing one site", () => {
 
 	test("shows the site's node while any of its nodes is visible", () => {
 		const shown = collapsedVisible(
-			{ nodes: new Set(["f3", "b1", "x"]), links: new Set(["f3-x", "f1-f2"]) },
+			{
+				nodes: new Set(["f3", "b1", "x"]),
+				links: new Set(["f3-x", "f1-f2"]),
+				muted: new Set(),
+			},
 			view,
 		);
 		expect([...shown.nodes].sort()).toEqual(["b1", "site:fra", "x"]);
 		expect([...shown.links]).toEqual(["f3-x"]);
-		const none = collapsedVisible(
-			{ nodes: new Set(["b1"]), links: new Set() },
+		expect([...shown.muted]).toEqual([]);
+	});
+
+	test("mutes the site's node when only links reach it", () => {
+		const shown = collapsedVisible(
+			{
+				nodes: new Set(["b1"]),
+				links: new Set(["f1-b1", "f1-f2"]),
+				muted: new Set(["f1", "f2"]),
+			},
 			view,
 		);
-		expect([...none.nodes]).toEqual(["b1"]);
+		expect([...shown.nodes]).toEqual(["b1"]);
+		expect([...shown.links]).toEqual(["f1-b1"]);
+		expect([...shown.muted]).toEqual(["site:fra"]);
 	});
 });
 
