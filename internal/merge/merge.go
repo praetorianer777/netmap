@@ -1,7 +1,9 @@
 // Package merge merges an imported fragment into the graph. A fragment
 // element that matches an element of the same type already in the graph on
 // one of the type's identity keys merges into it; every other element
-// becomes a new one.
+// becomes a new one. As an exception, two elements whose chassis-id values
+// both exist and differ never merge, whatever key they share, so devices
+// left with the same hostname stay apart (NETMAP-R129).
 //
 // Merging happens in two steps so that the changes can be shown before they
 // are made: Compute works out a Plan without touching the graph, Plan.Preview
@@ -10,6 +12,7 @@
 package merge
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
@@ -54,6 +57,12 @@ type Plan struct {
 	// IDs maps each fragment ID to the graph ID its element merges into or
 	// is added as.
 	IDs map[graph.ID]graph.ID
+	// Source names where the fragment came from, such as
+	// "importer:netplan". Compute leaves it empty; Pending sets it from the
+	// source the import was staged with. Apply records it as the source of
+	// the nodes, links and rides-over relations it adds, except for a node
+	// or link whose own Source is set.
+	Source string
 }
 
 // NodeChange is a node that merging adds or changes.
@@ -68,15 +77,26 @@ type NodeChange struct {
 	// a matched one. Values the matched node already holds with the same
 	// source are left out.
 	Attrs []graph.AttrValue
+	// MatchedBy names the attributes of the first identity key by which the
+	// fragment node matched Node; it is nil for a new node.
+	MatchedBy []string
+	// Contradicts lists the values of Attrs for an attribute of an identity
+	// key the node did not match by that replace a different value Node
+	// holds in the same state, such as another serial number for a switch
+	// matched by hostname and site. They hint that the fragment describes
+	// a replaced device or that a record is wrong.
+	Contradicts []graph.AttrValue
 }
 
 // LinkChange is a link that merging adds or changes. Its fields mean what
 // they mean in NodeChange; Link.A and Link.B are graph IDs.
 type LinkChange struct {
-	From  graph.ID
-	New   bool
-	Link  graph.Link
-	Attrs []graph.AttrValue
+	From        graph.ID
+	New         bool
+	Link        graph.Link
+	Attrs       []graph.AttrValue
+	MatchedBy   []string
+	Contradicts []graph.AttrValue
 }
 
 // RidesOver is a rides-over relation between graph elements that merging
@@ -131,6 +151,12 @@ func (p Plan) Empty() bool {
 // when two fragment elements of one type share the values of an identity
 // key (ErrDuplicateIdentity), or when a fragment element gives no identity
 // key completely (ErrNoIdentity).
+//
+// A matched element may give a value for an attribute of another identity
+// key than the one it matched by that differs from the value the graph
+// holds in the same state. Compute does not refuse it but lists it in
+// Contradicts, so that the preview shows the contradiction before the
+// value is replaced.
 func Compute(g *graph.Graph, reg *types.Registry, frag importer.Fragment) (Plan, error) {
 	c := &computer{
 		g:       g,
@@ -170,8 +196,40 @@ type computer struct {
 }
 
 type planned struct {
-	from graph.ID
-	id   identity
+	from    graph.ID
+	id      identity
+	chassis []string
+}
+
+// chassisAttr is the attribute whose values keep two elements apart when
+// both carry one and they differ, even when an identity key matches
+// (NETMAP-R129). It is not an identity key itself: a matching chassis ID
+// alone merges nothing.
+const chassisAttr = "chassis-id"
+
+// chassisDiffer reports whether a and b, chassis IDs of elements of type
+// t, are both given and share no value.
+func (c *computer) chassisDiffer(t types.Type, a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	eq, ok := c.reg.AttrEqual(t.Name, chassisAttr)
+	if !ok {
+		return false
+	}
+	return !slices.ContainsFunc(a, func(v string) bool {
+		return slices.ContainsFunc(b, func(w string) bool { return eq(v, w) })
+	})
+}
+
+func (c *computer) graphChassis(id graph.ID) []string {
+	var out []string
+	for _, s := range []graph.State{graph.Intended, graph.Observed} {
+		if v, ok := c.g.Attr(id, s, chassisAttr); ok && v.Value != "" {
+			out = append(out, v.Value)
+		}
+	}
+	return out
 }
 
 // identity holds, per attribute of any identity key, the values that are
@@ -184,17 +242,22 @@ type identity map[string][]string
 // type, as drift compares them.
 func (c *computer) sharesKey(t types.Type, a, b identity, key []string) bool {
 	for _, k := range key {
-		eq, ok := c.reg.AttrEqual(t.Name, k)
-		if !ok {
-			eq = types.String.Equal
-		}
 		if !slices.ContainsFunc(a[k], func(v string) bool {
-			return slices.ContainsFunc(b[k], func(w string) bool { return eq(v, w) })
+			return slices.ContainsFunc(b[k], func(w string) bool { return c.equal(t, k, v, w) })
 		}) {
 			return false
 		}
 	}
 	return true
+}
+
+// equal reports whether x and y are the same value of the attribute attr
+// of t, compared by the attribute's value type.
+func (c *computer) equal(t types.Type, attr, x, y string) bool {
+	if eq, ok := c.reg.AttrEqual(t.Name, attr); ok {
+		return eq(x, y)
+	}
+	return x == y
 }
 
 // completeKey returns the first of keys that a carries a value for in
@@ -250,7 +313,8 @@ func (c *computer) node(e importer.NodeEntry) error {
 	}
 	existing, _ := c.g.Node(match)
 	c.p.IDs[n.ID] = match
-	c.p.Nodes = append(c.p.Nodes, NodeChange{From: n.ID, Node: existing, Attrs: c.changed(match, e.Attrs)})
+	by, contra := c.contradictions(t, match, e.Attrs)
+	c.p.Nodes = append(c.p.Nodes, NodeChange{From: n.ID, Node: existing, Attrs: c.changed(match, e.Attrs), MatchedBy: by, Contradicts: contra})
 	return nil
 }
 
@@ -302,7 +366,8 @@ func (c *computer) link(e importer.LinkEntry) error {
 		return err
 	}
 	c.p.IDs[l.ID] = match
-	c.p.Links = append(c.p.Links, LinkChange{From: l.ID, Link: existing, Attrs: c.changed(match, attrs)})
+	by, contra := c.contradictions(t, match, attrs)
+	c.p.Links = append(c.p.Links, LinkChange{From: l.ID, Link: existing, Attrs: c.changed(match, attrs), MatchedBy: by, Contradicts: contra})
 	return nil
 }
 
@@ -396,6 +461,12 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 	if len(t.Ends) > 0 {
 		rev = identityOf(t, mirrored(t.Ends, attrs))
 	}
+	var chassis []string
+	for _, a := range attrs {
+		if a.Value != "" && a.Name == chassisAttr {
+			chassis = append(chassis, a.Value)
+		}
+	}
 	if _, ok := id.completeKey(t.Identity); !ok {
 		var missing []string
 		for _, k := range t.Identity[0] {
@@ -406,16 +477,22 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 		return "", nil, false, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrNoIdentity, strings.Join(missing, ", "))
 	}
 	for _, p := range c.planned[t.Name] {
+		if c.chassisDiffer(t, p.chassis, chassis) {
+			continue
+		}
 		if slices.ContainsFunc(t.Identity, func(key []string) bool { return c.sharesKey(t, p.id, id, key) || c.sharesKey(t, p.id, rev, key) }) {
 			return "", nil, false, fmt.Errorf("fragment elements %q and %q of type %q: %w", p.from, from, t.Name, ErrDuplicateIdentity)
 		}
 	}
-	c.planned[t.Name] = append(c.planned[t.Name], planned{from, id})
+	c.planned[t.Name] = append(c.planned[t.Name], planned{from, id, chassis})
 	var matches []graph.ID
 	// common holds the indexes of the keys that matched every candidate
 	// so far, to tell plain ambiguity from keys that disagree.
 	var common []int
 	for _, cand := range candidates {
+		if c.chassisDiffer(t, chassis, c.graphChassis(cand)) {
+			continue
+		}
 		gid := c.graphIdentity(cand, t)
 		by := c.sharedKeys(t, id, gid)
 		swapped := false
@@ -560,6 +637,34 @@ func (c *computer) checkRequired(from, id graph.ID, t types.Type, attrs []graph.
 	return nil
 }
 
+// contradictions returns the first identity key by which the fragment
+// element giving attrs matches the graph element id, and the values of
+// attrs for an attribute of a key it does not match by that replace a
+// different value that is not empty in the same state.
+func (c *computer) contradictions(t types.Type, id graph.ID, attrs []graph.AttrValue) ([]string, []graph.AttrValue) {
+	fid := identityOf(t, attrs)
+	gid := c.graphIdentity(id, t)
+	var matched [][]string
+	for _, key := range t.Identity {
+		if c.sharesKey(t, fid, gid, key) {
+			matched = append(matched, key)
+		}
+	}
+	if len(matched) == 0 {
+		return nil, nil
+	}
+	var out []graph.AttrValue
+	for _, a := range attrs {
+		if a.Value == "" || !identityAttr(t, a.Name) || slices.ContainsFunc(matched, func(key []string) bool { return slices.Contains(key, a.Name) }) {
+			continue
+		}
+		if v, ok := c.g.Attr(id, a.State, a.Name); ok && v.Value != "" && !c.equal(t, a.Name, v.Value, a.Value) {
+			out = append(out, a)
+		}
+	}
+	return slices.Clone(matched[0]), out
+}
+
 // changed returns the values of attrs that differ in value or source from
 // what the graph element id holds.
 func (c *computer) changed(id graph.ID, attrs []graph.AttrValue) []graph.AttrValue {
@@ -636,17 +741,21 @@ func Apply(g *graph.Graph, p Plan) error {
 		}
 	}
 	for _, n := range p.Nodes {
-		if err := apply(g, n.New, n.Node.ID, n.Attrs, func() error { return g.AddNode(n.Node, n.Attrs...) }); err != nil {
+		node := n.Node
+		node.Source = cmp.Or(node.Source, p.Source)
+		if err := apply(g, n.New, n.Node.ID, n.Attrs, func() error { return g.AddNode(node, n.Attrs...) }); err != nil {
 			return fmt.Errorf("apply node %q (fragment %q): %w", n.Node.ID, n.From, err)
 		}
 	}
 	for _, l := range p.Links {
-		if err := apply(g, l.New, l.Link.ID, l.Attrs, func() error { return g.AddLink(l.Link, l.Attrs...) }); err != nil {
+		link := l.Link
+		link.Source = cmp.Or(link.Source, p.Source)
+		if err := apply(g, l.New, l.Link.ID, l.Attrs, func() error { return g.AddLink(link, l.Attrs...) }); err != nil {
 			return fmt.Errorf("apply link %q (fragment %q): %w", l.Link.ID, l.From, err)
 		}
 	}
 	for _, r := range p.RidesOver {
-		if err := g.AddRidesOver(r.Upper, r.Lower); err != nil {
+		if err := g.AddRidesOver(r.Upper, r.Lower, p.Source); err != nil {
 			return fmt.Errorf("apply rides-over: %w", err)
 		}
 	}
