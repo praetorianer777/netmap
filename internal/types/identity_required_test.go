@@ -1,18 +1,22 @@
-package types
+package types_test
 
 import (
 	"errors"
 	"slices"
 	"testing"
+	"testing/fstest"
 
 	"github.com/praetorianer777/netmap/internal/graph"
+	"github.com/praetorianer777/netmap/internal/importer"
+	"github.com/praetorianer777/netmap/internal/merge"
 	"github.com/praetorianer777/netmap/internal/req"
+	"github.com/praetorianer777/netmap/internal/types"
 )
 
 func TestIdentityKeyAttributesAreRequired(t *testing.T) {
 	req.Verifies(t, "NETMAP-R72")
 
-	r, err := Load(mapFS(map[string]string{"x.yaml": `
+	r, err := types.Load(fstest.MapFS{"x.yaml": {Data: []byte(`
 types:
   - name: shelf
     kind: node
@@ -30,7 +34,16 @@ types:
     attributes:
       - {name: span-id}
       - {name: length-km, type: integer}
-`}))
+  - name: switch
+    kind: node
+    layer: physical
+    identity: [[serial], [hostname, site]]
+    attributes:
+      - {name: serial}
+      - {name: hostname}
+      - {name: site}
+      - {name: os-version}
+`)}})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -86,4 +99,47 @@ types:
 	if err := g.RemoveAttr("x1", "span-id", graph.Observed); !errors.Is(err, graph.ErrMissingRequired) {
 		t.Errorf("removing the last span-id value: got %v; want ErrMissingRequired", err)
 	}
+
+	t.Run("several keys need one complete key", func(t *testing.T) {
+		req.Verifies(t, "NETMAP-R130")
+
+		if got := r.Required("switch"); len(got) != 0 {
+			t.Errorf("Required(switch) = %q; want none, any one complete key suffices", got)
+		}
+		sw := func(attrs ...graph.AttrValue) importer.Fragment {
+			return importer.Fragment{Nodes: []importer.NodeEntry{{
+				Node:  graph.Node{ID: "x", Type: "switch", Layer: graph.Physical},
+				Attrs: attrs,
+			}}}
+		}
+		for _, tc := range []struct {
+			desc string
+			frag importer.Fragment
+		}{
+			{"first key only", sw(value("serial", "S1"))},
+			{"second key only", sw(value("hostname", "core1"), value("site", "fra1"))},
+			{"both keys", sw(value("serial", "S2"), value("hostname", "core2"), value("site", "fra1"))},
+		} {
+			p, err := merge.Compute(graph.New(r), r, tc.frag)
+			if err != nil {
+				t.Errorf("switch with %s: %v", tc.desc, err)
+				continue
+			}
+			g := graph.New(r)
+			if err := merge.Apply(g, p); err != nil {
+				t.Errorf("switch with %s: Apply: %v", tc.desc, err)
+			}
+		}
+		for _, tc := range []struct {
+			desc string
+			frag importer.Fragment
+		}{
+			{"no identity value", sw(value("os-version", "9.3"))},
+			{"each key only partly", sw(value("hostname", "core1"), value("os-version", "9.3"))},
+		} {
+			if _, err := merge.Compute(graph.New(r), r, tc.frag); !errors.Is(err, merge.ErrNoIdentity) {
+				t.Errorf("switch with %s: got %v; want ErrNoIdentity", tc.desc, err)
+			}
+		}
+	})
 }
