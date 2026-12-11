@@ -22,8 +22,9 @@
 // on the hook, counted from 1 in the order bpftool lists the programs,
 // which is the order the kernel runs them for tc and tcx; the name cannot
 // serve, because bpftool prints none for XDP and two programs on one hook
-// may share one. Reloading the same programs therefore updates program-id
-// on the existing nodes. libbpf names a tc filter "<program>:[<id>]"; the
+// may share one. Reloading a program, or replacing it with another one at
+// the same place on the same interface and hook, therefore updates
+// program-id (and program-name) on the existing node. libbpf names a tc filter "<program>:[<id>]"; the
 // importer drops that ID suffix from program-name so that the name, too,
 // stays put across reloads.
 //
