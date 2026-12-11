@@ -65,6 +65,17 @@ func (g *Graph) setInitial(id ID, attrs map[attrKey]Value) {
 	}
 }
 
+// changeTime returns the time to record a new change at: the clock's time,
+// or the time of the latest change if the clock reports an earlier one, so
+// a clock stepped backwards cannot hide the change from At.
+func (g *Graph) changeTime() time.Time {
+	now := g.now()
+	if n := len(g.history); n > 0 && now.Before(g.history[n-1].at) {
+		return g.history[n-1].at
+	}
+	return now
+}
+
 // At returns a new graph holding the state of g as of t: every change made
 // at or before t, with attribute values carrying their original source and
 // time. The returned graph accepts the same types as g. Changes to it do
@@ -73,7 +84,8 @@ func (g *Graph) setInitial(id ID, attrs map[attrKey]Value) {
 //
 // The history is replayed in the order the changes were made and stops at
 // the first change made after t, so the result is always a state the graph
-// actually had, even if the clock went backwards.
+// actually had. Change times never decrease (see changeTime), so this also
+// includes every change made at or before t.
 func (g *Graph) At(t time.Time) *Graph {
 	past := New(g.types)
 	past.now = g.now
