@@ -55,6 +55,12 @@
 // since the graph describes the network. Only one process may use a data
 // folder at a time; on Unix systems Open takes an exclusive lock on the
 // file and fails if another process holds it.
+//
+// # Node positions
+//
+// Where the map places each node is view data, kept apart from the history
+// in positions.json; PositionsFileName describes its format and how it is
+// saved.
 package store
 
 import (
@@ -88,6 +94,8 @@ type Store struct {
 	g    *graph.Graph
 	path string
 
+	positions map[graph.ID]Position
+
 	mu  sync.Mutex
 	f   *os.File
 	err error
@@ -97,7 +105,9 @@ type Store struct {
 // empty history if they are missing, and returns a store whose graph holds
 // the replayed history and accepts the types t. Every change the graph
 // commits from then on is appended to the history. warn, which may be
-// nil, receives a message about a dropped partial last line.
+// nil, receives a message about a dropped partial last line. Open also
+// reads the node positions of the folder (see PositionsFileName) and
+// refuses a damaged positions file as it refuses a damaged history.
 func Open(dir string, t graph.Types, warn func(string)) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("data folder: %w", err)
@@ -113,6 +123,10 @@ func Open(dir string, t graph.Types, warn func(string)) (*Store, error) {
 	}
 	s := &Store{g: graph.New(t), path: path, f: f}
 	if err := s.load(warn); err != nil {
+		f.Close()
+		return nil, err
+	}
+	if s.positions, err = readPositions(dir); err != nil {
 		f.Close()
 		return nil, err
 	}

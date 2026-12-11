@@ -738,7 +738,7 @@
       "get": {
         "operationId": "getPositions",
         "summary": "Where the map places nodes the user has moved.",
-        "description": "Returns every stored node position. A position may name a node the graph does not hold (any more): positions are kept so that a node coming back with a later import returns to where the user put it. Nodes without a position are laid out by the web interface. Positions are held in memory and start empty when the program starts.",
+        "description": "Returns every stored node position. A position may name a node the graph does not hold (any more): positions are kept so that a node coming back with a later import returns to where the user put it. Nodes without a position are laid out by the web interface. Positions are saved in the data folder and survive a restart.",
         "responses": {
           "200": {
             "description": "The stored positions.",
@@ -755,7 +755,7 @@
       "put": {
         "operationId": "putPositions",
         "summary": "Store node positions.",
-        "description": "Stores the position of every node the body names, replacing its earlier position; positions of other nodes stay. Node IDs are not checked against the graph. Each position needs finite x and y. A body with any invalid entry stores nothing. The body may hold at most 8 MiB (8388608 bytes).",
+        "description": "Stores the position of every node the body names, replacing its earlier position; positions of other nodes stay. Node IDs are not checked against the graph. Each position needs finite x and y. A body with any invalid entry stores nothing. The positions are saved before the answer, so after a 204 they survive a restart. The body may hold at most 8 MiB (8388608 bytes).",
         "requestBody": {
           "required": true,
           "content": {
@@ -782,6 +782,16 @@
           },
           "413": {
             "description": "The body is larger than 8 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The positions could not be saved; none of them was stored.",
             "content": {
               "application/json": {
                 "schema": {
