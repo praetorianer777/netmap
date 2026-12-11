@@ -48,6 +48,7 @@ type config struct {
 	// fresh install.
 	typesDirSet bool
 	dataDir     string
+	showVersion bool
 }
 
 func main() {
@@ -66,6 +67,7 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	fs.StringVar(&cfg.listen, "listen", defaultListen, "address to serve the web interface on")
 	fs.StringVar(&cfg.typesDir, "types-dir", "", "folder of user type definitions, reloaded on change (default $"+typesDirEnv+", else "+defaultTypesDir+")")
 	fs.StringVar(&cfg.dataDir, "data-dir", "", "folder the graph and its history are kept in, created if missing (default $"+dataDirEnv+", else "+defaultDataDir+")")
+	fs.BoolVar(&cfg.showVersion, "version", false, "print the version and exit")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
@@ -131,6 +133,10 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	if cfg.showVersion {
+		_, err := fmt.Fprintln(stdout, versionString())
 		return err
 	}
 	live, err := openTypes(cfg)
