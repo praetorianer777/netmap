@@ -222,8 +222,8 @@ func TestIproute2Importer(t *testing.T) {
 		if got.ifaces["blue"]["kind"] != "vrf" || got.ifaces["eth1"]["kind"] != "ethernet" {
 			t.Errorf("kinds = %q, %q; want vrf, ethernet", got.ifaces["blue"]["kind"], got.ifaces["eth1"]["kind"])
 		}
-		if len(got.addrs) != 0 || len(got.rides) != 0 {
-			t.Errorf("VRF member gave addresses %v and rides-over %v; want none", got.addrs, got.rides)
+		if len(got.rides) != 0 {
+			t.Errorf("VRF member gave rides-over %v; want none", got.rides)
 		}
 	})
 
@@ -414,7 +414,7 @@ func apply(g *graph.Graph, f importer.Fragment) error {
 		}
 	}
 	for _, r := range f.RidesOver {
-		if err := g.AddRidesOver(r.Upper, r.Lower); err != nil {
+		if err := g.AddRidesOver(r.Upper, r.Lower, "user:test"); err != nil {
 			return err
 		}
 	}

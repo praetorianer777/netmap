@@ -274,15 +274,20 @@ type graphJSON struct {
 }
 
 type nodeJSON struct {
-	ID    graph.ID    `json:"id"`
-	Type  string      `json:"type"`
-	Layer graph.Layer `json:"layer"`
-	Attrs []attrJSON  `json:"attrs"`
-	// RidesOver lists the elements this one rides over.
-	RidesOver []graph.ID `json:"ridesOver"`
+	ID     graph.ID    `json:"id"`
+	Type   string      `json:"type"`
+	Layer  graph.Layer `json:"layer"`
+	Source string      `json:"source"`
+	Attrs  []attrJSON  `json:"attrs"`
+	// RidesOver lists the elements this one rides over, and
+	// RidesOverSources who recorded each of those relations.
+	RidesOver        []graph.ID          `json:"ridesOver"`
+	RidesOverSources map[graph.ID]string `json:"ridesOverSources"`
 	// Location is the location the node is placed in, empty when it is
-	// placed nowhere. Links are never placed.
-	Location graph.ID `json:"location,omitempty"`
+	// placed nowhere, and LocationSource who placed it there. Links are
+	// never placed.
+	Location       graph.ID `json:"location,omitempty"`
+	LocationSource string   `json:"locationSource,omitempty"`
 }
 
 type linkJSON struct {
@@ -348,19 +353,24 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 
 // node and link must be called with mu held.
 func (s *Server) node(n graph.Node) nodeJSON {
-	out := nodeJSON{ID: n.ID, Type: n.Type, Layer: n.Layer, Attrs: []attrJSON{}, RidesOver: []graph.ID{}}
+	out := nodeJSON{ID: n.ID, Type: n.Type, Layer: n.Layer, Source: n.Source, Attrs: []attrJSON{},
+		RidesOver: []graph.ID{}, RidesOverSources: map[graph.ID]string{}}
 	for _, a := range s.g.Attrs(n.ID) {
 		out.Attrs = append(out.Attrs, attrJSON{a.Name, a.State, a.Value.Value, a.Source, a.At, s.g.Malformed(n.ID, a.State, a.Name)})
 	}
-	out.RidesOver = append(out.RidesOver, s.g.RidesOver(n.ID)...)
+	for _, lower := range s.g.RidesOver(n.ID) {
+		out.RidesOver = append(out.RidesOver, lower)
+		out.RidesOverSources[lower], _ = s.g.RidesOverSource(n.ID, lower)
+	}
 	if loc, ok := s.g.LocationOf(n.ID); ok {
 		out.Location = loc.ID
+		out.LocationSource, _ = s.g.PlacementSource(n.ID)
 	}
 	return out
 }
 
 func (s *Server) link(l graph.Link) linkJSON {
-	return linkJSON{nodeJSON: s.node(graph.Node{ID: l.ID, Type: l.Type, Layer: l.Layer}), A: l.A, B: l.B}
+	return linkJSON{nodeJSON: s.node(graph.Node{ID: l.ID, Type: l.Type, Layer: l.Layer, Source: l.Source}), A: l.A, B: l.B}
 }
 
 type locationsJSON struct {
@@ -372,10 +382,11 @@ type locationJSON struct {
 	Name   string      `json:"name,omitempty"`
 	Level  graph.Level `json:"level"`
 	Parent graph.ID    `json:"parent,omitempty"`
+	Source string      `json:"source"`
 }
 
 func locationOf(l graph.Location) locationJSON {
-	return locationJSON{l.ID, l.Name, l.Level, l.Parent}
+	return locationJSON{l.ID, l.Name, l.Level, l.Parent, l.Source}
 }
 
 func (s *Server) getLocations(w http.ResponseWriter, _ *http.Request) {
