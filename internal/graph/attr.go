@@ -1,8 +1,10 @@
 package graph
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -122,4 +124,33 @@ func (g *Graph) typeOf(id ID) string {
 func (g *Graph) Attr(id ID, state State, name string) (Value, bool) {
 	v, ok := g.attrs[id][attrKey{name, state}]
 	return v, ok
+}
+
+// NamedValue is one value of a node or link together with the attribute
+// and state it belongs to.
+type NamedValue struct {
+	Name  string
+	State State
+	Value
+}
+
+// Attrs returns every value the node or link id holds, ordered by
+// attribute name and then state, intended first. It returns nothing for an
+// identifier that is not in the graph.
+func (g *Graph) Attrs(id ID) []NamedValue {
+	out := make([]NamedValue, 0, len(g.attrs[id]))
+	for k, v := range g.attrs[id] {
+		out = append(out, NamedValue{Name: k.name, State: k.state, Value: v})
+	}
+	slices.SortFunc(out, func(a, b NamedValue) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), stateRank(a.State)-stateRank(b.State))
+	})
+	return out
+}
+
+func stateRank(s State) int {
+	if s == Intended {
+		return 0
+	}
+	return 1
 }

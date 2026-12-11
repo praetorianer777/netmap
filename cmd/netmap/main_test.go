@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/praetorianer777/netmap/internal/req"
+	"github.com/praetorianer777/netmap/internal/types"
 	"github.com/praetorianer777/netmap/web"
 )
 
@@ -24,7 +25,7 @@ func TestSingleBinaryServesUI(t *testing.T) {
 		t.Fatalf("embedded index.html: %v", err)
 	}
 	rec := httptest.NewRecorder()
-	newServer().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	newServer(testTypes(t)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET / status = %d, want 200", rec.Code)
@@ -39,7 +40,7 @@ func TestSingleBinaryServesUI(t *testing.T) {
 
 func TestHealthz(t *testing.T) {
 	rec := httptest.NewRecorder()
-	newServer().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	newServer(testTypes(t)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if rec.Code != http.StatusOK || rec.Body.String() != "ok\n" {
 		t.Fatalf("GET /healthz = %d %q, want 200 \"ok\\n\"", rec.Code, rec.Body.String())
 	}
@@ -99,5 +100,30 @@ func TestRunServesUntilCancelled(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("run did not return after cancel")
+	}
+}
+
+func testTypes(t *testing.T) *types.Live {
+	t.Helper()
+	live, err := types.OpenDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return live
+}
+
+func TestServesAPI(t *testing.T) {
+	srv := newServer(testTypes(t))
+	for _, path := range []string{"/api/v1/graph", "/api/v1/importers", "/api/v1/openapi.json"} {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" {
+			t.Errorf("GET %s = %d %q, want 200 JSON", path, rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/importers", nil))
+	if !strings.Contains(rec.Body.String(), `"netplan"`) {
+		t.Errorf("GET /api/v1/importers = %s, want the linked-in importers", rec.Body)
 	}
 }
