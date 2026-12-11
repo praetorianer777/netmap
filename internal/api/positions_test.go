@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -69,6 +70,38 @@ func TestPutPositionsErrors(t *testing.T) {
 	c.do(http.MethodGet, "/positions", "", http.StatusOK, &got)
 	if want := map[graph.ID]Position{"keep": {1, 2}}; !maps.Equal(got.Positions, want) {
 		t.Errorf("GET positions after refused requests = %v, want %v", got.Positions, want)
+	}
+}
+
+func TestPutPositionsSaves(t *testing.T) {
+	s := newTestServer(t)
+	var saved map[graph.ID]Position
+	var fail error
+	s.KeepPositions(map[graph.ID]Position{"old": {1, 2}}, func(m map[graph.ID]Position) error {
+		if fail != nil {
+			return fail
+		}
+		saved = m
+		return nil
+	})
+	c := client{t: t, s: s, doc: openAPIDoc(t)}
+
+	c.do(http.MethodPut, "/positions", `{"positions":{"a":{"x":3,"y":4}}}`, http.StatusNoContent, nil)
+	want := map[graph.ID]Position{"old": {1, 2}, "a": {3, 4}}
+	if !maps.Equal(saved, want) {
+		t.Errorf("saved positions = %v, want the full set %v", saved, want)
+	}
+
+	fail = errors.New("disk full")
+	var e errorJSON
+	c.do(http.MethodPut, "/positions", `{"positions":{"a":{"x":9,"y":9},"b":{"x":5,"y":6}}}`, http.StatusInternalServerError, &e)
+	if !strings.Contains(e.Error, "not saved") || !strings.Contains(e.Error, "disk full") {
+		t.Errorf("PUT with a failing save = %q, want it to say the positions were not saved and why", e.Error)
+	}
+	var got positionsJSON
+	c.do(http.MethodGet, "/positions", "", http.StatusOK, &got)
+	if !maps.Equal(got.Positions, want) {
+		t.Errorf("GET positions after a failed save = %v, want the saved %v", got.Positions, want)
 	}
 }
 
