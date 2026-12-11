@@ -38,6 +38,10 @@ const Name = "netplan"
 // sections give addresses without a routing table.
 const DefaultVRF = "default"
 
+// DefaultNetwork is the network of every imported address, because a
+// netplan file does not say which isolated network its host is in.
+const DefaultNetwork = "default"
+
 // detected is the confidence Detect gives a netplan file: high, but below
 // Certain, because another YAML format could share the shape.
 const detected importer.Confidence = 0.9
@@ -244,6 +248,7 @@ func (b *builder) addInterface(kind, id string, d device) error {
 		b.frag.Nodes = append(b.frag.Nodes, importer.NodeEntry{
 			Node: graph.Node{ID: addrID, Type: "ip-address", Layer: graph.L3},
 			Attrs: []graph.AttrValue{
+				b.value("network", DefaultNetwork),
 				b.value("vrf", DefaultVRF),
 				b.value("address", p.Addr().String()),
 				b.value("prefix", p.Masked().String()),

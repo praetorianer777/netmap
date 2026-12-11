@@ -4,6 +4,9 @@ types:
     kind: node
     layer: l3
     attributes:
+      - name: network
+        description: Isolated network the subnet belongs to, such as a site or a customer whose private prefixes repeat elsewhere; "default" when none is named. Equal prefixes of different networks are different nodes.
+        required: true
       - name: vrf
         description: Routing table the subnet lives in; "default" for the global table.
         required: true
@@ -16,4 +19,4 @@ types:
         type: ip-address
       - name: description
         description: What the subnet is used for.
-    identity: [vrf, prefix]
+    identity: [network, vrf, prefix]
