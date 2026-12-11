@@ -21,6 +21,7 @@ package importer
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/praetorianer777/netmap/internal/graph"
 )
@@ -109,6 +110,10 @@ type Fragment struct {
 	Nodes     []NodeEntry
 	Links     []LinkEntry
 	RidesOver []RidesOver
+	// Notes tell the user what the importer read but could not take in,
+	// such as a file the input refers to; each is a sentence that names
+	// the place in the input. They change nothing in the graph.
+	Notes []string
 }
 
 // NodeEntry is a node of a fragment with its attribute values.
@@ -128,4 +133,40 @@ type LinkEntry struct {
 // element Lower, as graph.Graph.AddRidesOver does.
 type RidesOver struct {
 	Upper, Lower graph.ID
+}
+
+// DefaultNetwork is the isolated network of the IP addresses and subnets
+// of an import that names none.
+const DefaultNetwork = "default"
+
+// networkTypes are the node types whose identity includes the isolated
+// network they belong to.
+var networkTypes = []string{"ip-address", "ip-subnet"}
+
+// SetNetwork puts every IP address and subnet node of f into the isolated
+// network named network, such as a site or a customer, or into
+// DefaultNetwork when network is empty. It replaces each value of their
+// attribute network, whatever the importer gave, and adds one, in the state
+// and with the source of the node's first value, to a node that has none.
+func (f *Fragment) SetNetwork(network string) {
+	if network == "" {
+		network = DefaultNetwork
+	}
+	for i := range f.Nodes {
+		n := &f.Nodes[i]
+		if !slices.Contains(networkTypes, n.Node.Type) || len(n.Attrs) == 0 {
+			continue
+		}
+		found := false
+		for j := range n.Attrs {
+			if n.Attrs[j].Name == "network" {
+				n.Attrs[j].Value = network
+				found = true
+			}
+		}
+		if !found {
+			first := n.Attrs[0]
+			n.Attrs = append(n.Attrs, graph.AttrValue{Name: "network", State: first.State, Value: network, Source: first.Source})
+		}
+	}
 }

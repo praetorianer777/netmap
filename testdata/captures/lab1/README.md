@@ -16,7 +16,7 @@ into one graph.
 |---|---|---|
 | `host-01.snmpwalk`, `host-05.snmpwalk` … `host-10.snmpwalk` | `snmpwalk -On` output (numeric OIDs) of the network devices | waiting: no importer reads recorded SNMP walks yet |
 | `host-02/` … `host-04/` | captures of the three Proxmox hosts | |
-| `host-NN/interfaces` | ifupdown `/etc/network/interfaces` | waiting: Draft NETMAP-R131 |
+| `host-NN/interfaces` | ifupdown `/etc/network/interfaces` | ifupdown |
 | `host-NN/ip-link.json` | `ip -j link` | iproute2 |
 | `host-NN/ip-addr.json` | `ip -j addr` | iproute2 |
 | `host-NN/ip-neigh.json` | `ip -j neigh` | none: neighbour tables are not imported |
@@ -32,19 +32,19 @@ of recorded walks; the discovery reads SNMP only from live devices.
 
 ## Known problems
 
-The captures import without error, but the graph shows four problems:
+The captures import without error, but the graph shows three problems:
 
-- Each Proxmox host hears itself over LLDP on its firewall bridge ports
-  (`fwpr*`, `fwln*`). The lldpd importer adds the host a second time, as a
-  switch under its full name (such as `host-02.example.net`) with many
-  links back to the server `host-02`. Draft NETMAP-R133 asks that a host
-  that hears itself is not added as a neighbour.
 - The switch reports its ports with an ID of subtype `local`, and the lldpd
   importer names such a port after its description. The scrub replaced the
   descriptions, so the switch ports are named "description 1",
   "description 2" and so on.
 - `ip-link.json` and `ip-addr.json` were captured without `-d`, so the
-  iproute2 importer gives `bond0` and `vmbr0` no kind. They are still
-  recognisable by how they ride over their members.
+  iproute2 importer gives `bond0` and `vmbr0` no observed kind. The
+  `interfaces` files give them their intended kind.
 - `host-11/bpftool-net.json` lists no attached programs, so it imports
   without adding anything.
+
+Each Proxmox host hears itself over LLDP on its firewall bridge ports
+(`fwpr*`, `fwln*`) under its full name, such as `host-02.example.net`.
+The lldpd importer leaves such a neighbour out (NETMAP-R133), so the host
+appears once.

@@ -21,3 +21,6 @@ types:
       - name: address-family
         description: Address family carried, such as ipv4-unicast or l2vpn-evpn.
     identity: [local-address, peer-address]
+    ends:
+      a: [local-address, local-as]
+      b: [peer-address, peer-as]

@@ -32,7 +32,6 @@ var builtin = sync.OnceValues(Builtin)
 // the built-in types to them. It returns no registry if Load fails or if a
 // user type has the name of a built-in type; the error then wraps
 // ErrBuiltinType once per such type and names the file that defines it.
-// Stray lists the stray files of fsys.
 func WithBuiltins(fsys fs.FS) (*Registry, error) {
 	user, err := Load(fsys)
 	if err != nil {
@@ -58,7 +57,6 @@ func withBuiltins(user *Registry) (*Registry, error) {
 	r := &Registry{
 		nodes:  maps.Clone(b.nodes),
 		links:  maps.Clone(b.links),
-		stray:  user.stray,
 		source: user.source,
 	}
 	maps.Copy(r.nodes, user.nodes)

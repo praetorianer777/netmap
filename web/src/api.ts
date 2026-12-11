@@ -141,6 +141,32 @@ export async function signIn(name: string, password: string): Promise<Session> {
   return (await res.json()) as Session;
 }
 
+/**
+ * Calls onExpired whenever a request to the API other than one about the
+ * session itself is answered with 401, which after signing in means the
+ * session ended: it expired, netmap restarted or the user was removed.
+ * It watches every fetch, so that requests made outside this module count
+ * too. Returns a function that stops watching.
+ */
+export function watchExpiredSession(onExpired: () => void): () => void {
+  const original = globalThis.fetch;
+  const watched: typeof fetch = async (input, init) => {
+    const res = await original.call(globalThis, input, init);
+    if (res.status === 401 && endsSession(input)) onExpired();
+    return res;
+  };
+  globalThis.fetch = watched;
+  return () => {
+    if (globalThis.fetch === watched) globalThis.fetch = original;
+  };
+}
+
+function endsSession(input: RequestInfo | URL): boolean {
+  const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const path = new URL(raw, globalThis.location?.href ?? 'http://localhost/').pathname;
+  return path.startsWith('/api/') && path !== '/api/v1/session';
+}
+
 export async function signOut(): Promise<void> {
   const res = await fetch('/api/v1/session', { method: 'DELETE' });
   if (!res.ok && res.status !== 401) throw await failure('DELETE', '/api/v1/session', res);
@@ -212,6 +238,12 @@ export interface ValuePreview {
   old?: SourcedValue;
   /** What the import sets; absent for remove. */
   new?: SourcedValue;
+  /**
+   * True for a change of an attribute of another identity key than the
+   * element's matchedBy, such as another serial number for a switch
+   * recognised by hostname and site.
+   */
+  contradictsIdentity?: boolean;
 }
 
 export interface ElementPreview {
@@ -225,6 +257,8 @@ export interface ElementPreview {
   /** Graph IDs of a link's ends; absent for nodes. */
   a?: string;
   b?: string;
+  /** Attributes of the identity key the element was recognised by; absent for add. */
+  matchedBy?: string[];
   values: ValuePreview[];
 }
 
@@ -264,4 +298,44 @@ export function confirmImport(id: string): Promise<void> {
 
 export function discardImport(id: string): Promise<void> {
   return act('DELETE', `/api/v1/imports/${encodeURIComponent(id)}`);
+}
+
+export type ProblemKind = 'undefined-type' | 'missing-required' | 'undeclared-attribute' | 'layer-mismatch';
+
+/** One way in which an element does not fit its type. */
+export interface Problem {
+  kind: ProblemKind;
+  /** The attribute, for missing-required and undeclared-attribute. */
+  attribute?: string;
+  /** The type's layer, for layer-mismatch. */
+  typeLayer?: Layer;
+}
+
+/** A node or link that does not fit its type as the types are defined now. */
+export interface Misfit {
+  kind: 'node' | 'link';
+  id: string;
+  type: string;
+  layer: Layer;
+  problems: Problem[];
+}
+
+export async function fetchMisfits(signal?: AbortSignal): Promise<Misfit[]> {
+  return (await get<{ misfits: Misfit[] }>('/api/v1/misfits', signal)).misfits;
+}
+
+/** A node or link type as GET /api/v1/types lists it; only what the web interface uses. */
+export interface TypeInfo {
+  name: string;
+  kind: 'node' | 'link';
+  layer: Layer;
+}
+
+export async function fetchTypes(signal?: AbortSignal): Promise<{ nodeTypes: TypeInfo[]; linkTypes: TypeInfo[] }> {
+  return get<{ nodeTypes: TypeInfo[]; linkTypes: TypeInfo[] }>('/api/v1/types', signal);
+}
+
+/** Gives the node or link another type; returns the element as it is now. */
+export function setElementType(kind: 'node' | 'link', id: string, type: string): Promise<GraphNode> {
+  return send<GraphNode>('PUT', `/api/v1/${kind}s/${encodeURIComponent(id)}/type`, { type });
 }
