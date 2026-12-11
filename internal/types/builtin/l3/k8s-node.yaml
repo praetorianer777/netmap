@@ -10,4 +10,8 @@ types:
       - name: name
         description: Name of the node in the cluster, such as worker-1.
         required: true
+      - name: addresses
+        description: Internal and external addresses of the node, sorted and separated by ", ".
+      - name: pod-cidrs
+        description: Prefixes the node gives its pods addresses from, separated by ", ".
     identity: [cluster, name]
