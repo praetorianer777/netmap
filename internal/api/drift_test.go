@@ -64,7 +64,9 @@ func TestDrift(t *testing.T) {
 		c.do(http.MethodGet, "/drift"+tc.query, "", http.StatusOK, &got)
 		var keys []string
 		for _, d := range got.Drift {
-			keys = append(keys, string(d.ID)+" "+d.Name)
+			if d.Kind == graph.DriftMismatch {
+				keys = append(keys, string(d.ID)+" "+d.Name)
+			}
 		}
 		if !slices.Equal(keys, tc.want) {
 			t.Errorf("GET drift%s = %v, want %v", tc.query, keys, tc.want)
@@ -108,7 +110,7 @@ func TestDriftShowsMalformedObservedValues(t *testing.T) {
 	}
 
 	var got driftReportJSON
-	c.do(http.MethodGet, "/drift", "", http.StatusOK, &got)
+	c.do(http.MethodGet, "/drift?attr=management-address", "", http.StatusOK, &got)
 	if len(got.Drift) != 2 {
 		t.Fatalf("GET drift = %+v, want the two malformed addresses", got.Drift)
 	}
@@ -143,12 +145,32 @@ func TestDriftShowsIntendedValuesNeverObserved(t *testing.T) {
 	}
 
 	var got driftReportJSON
-	c.do(http.MethodGet, "/drift", "", http.StatusOK, &got)
+	c.do(http.MethodGet, "/drift?attr=model", "", http.StatusOK, &got)
 	if len(got.Drift) != 1 {
-		t.Fatalf("GET drift = %+v, want the model never observed", got.Drift)
+		t.Fatalf("GET drift?attr=model = %+v, want the model never observed", got.Drift)
 	}
 	if d := got.Drift[0]; d.ID != "sw1" || d.Name != "model" || d.Kind != graph.DriftNeverObserved ||
 		d.Intended == nil || d.Intended.Value != "QFX5120" || d.Observed != nil {
-		t.Errorf("GET drift [0] = %+v, want sw1 model never observed with intended QFX5120 and no observed value", d)
+		t.Errorf("GET drift?attr=model [0] = %+v, want sw1 model never observed with intended QFX5120 and no observed value", d)
+	}
+}
+
+func TestDriftShowsObservedValuesNeverIntended(t *testing.T) {
+	s := newTestServer(t)
+	c := client{t: t, s: s, doc: openAPIDoc(t)}
+
+	if err := s.g.AddNode(graph.Node{ID: "sw1", Type: "switch", Layer: graph.Physical},
+		graph.AttrValue{Name: "hostname", State: graph.Observed, Value: "sw1", Source: "collector:snmp"}); err != nil {
+		t.Fatal(err)
+	}
+
+	var got driftReportJSON
+	c.do(http.MethodGet, "/drift", "", http.StatusOK, &got)
+	if len(got.Drift) != 1 {
+		t.Fatalf("GET drift = %+v, want the hostname never intended", got.Drift)
+	}
+	if d := got.Drift[0]; d.ID != "sw1" || d.Name != "hostname" || d.Kind != graph.DriftNeverIntended ||
+		d.Intended != nil || d.Observed == nil || d.Observed.Value != "sw1" {
+		t.Errorf("GET drift [0] = %+v, want sw1 hostname never intended with observed sw1 and no intended value", d)
 	}
 }

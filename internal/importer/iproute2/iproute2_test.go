@@ -295,8 +295,8 @@ func TestIproute2Importer(t *testing.T) {
 				}
 			}
 		}
-		if d := g.Drift(); len(d) != 0 {
-			t.Errorf("Drift() = %+v; want none, netplan and the running state agree", d)
+		if d := slices.DeleteFunc(g.Drift(), func(d graph.Drift) bool { return d.Kind == graph.DriftNeverIntended }); len(d) != 0 {
+			t.Errorf("Drift() = %+v; want only values netplan does not intend, netplan and the running state agree", d)
 		}
 	})
 }

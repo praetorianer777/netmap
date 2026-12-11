@@ -17,14 +17,14 @@ const (
 	// DriftNeverObserved is an attribute with an intended value but no
 	// observed value.
 	DriftNeverObserved DriftKind = "never-observed"
-	// DriftNeverIntended is an attribute with a malformed observed value but
-	// no intended value.
+	// DriftNeverIntended is an attribute with an observed value but no
+	// intended value.
 	DriftNeverIntended DriftKind = "never-intended"
 )
 
 // Drift is an attribute whose intended value differs from its observed
-// value, whose intended value was never observed, or whose observed value
-// is malformed (see Graph.Malformed). Intended or Observed is the zero
+// value, that has a value in only one state, or whose observed value is
+// malformed (see Graph.Malformed). Intended or Observed is the zero
 // Value, with an empty Source, when the attribute has no value in that
 // state.
 type Drift struct {
@@ -57,9 +57,9 @@ func (q DriftQuery) keeps(id ID, layer Layer, name string) bool {
 // Drift returns every attribute of every node and link that has both an
 // intended and an observed value that do not denote the same value of the
 // attribute's value type (see Types.AttrEqual), every attribute that has an
-// intended value but no observed value, and every attribute whose observed
-// value is malformed, with or without an intended value, ordered by element
-// ID and then attribute name. Values of an attribute the type
+// intended value but no observed value or an observed value but no intended
+// value, and every attribute whose observed value is malformed, ordered by
+// element ID and then attribute name. Values of an attribute the type
 // does not declare compare as exact strings.
 func (g *Graph) Drift() []Drift { return g.DriftOf(DriftQuery{}) }
 
@@ -82,7 +82,7 @@ func (g *Graph) DriftOf(q DriftQuery) []Drift {
 			}
 			want, ok := attrs[attrKey{k.name, Intended}]
 			switch {
-			case !ok && g.malformed(id, k.name, v.Value) != "":
+			case !ok:
 				out = append(out, Drift{ID: id, Name: k.name, Kind: DriftNeverIntended, Observed: v})
 			case ok && (g.malformed(id, k.name, v.Value) != "" || !g.sameValue(id, k.name, want.Value, v.Value)):
 				out = append(out, Drift{ID: id, Name: k.name, Kind: DriftMismatch, Intended: want, Observed: v})
