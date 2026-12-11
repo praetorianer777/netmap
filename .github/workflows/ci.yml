@@ -34,6 +34,17 @@ jobs:
       - name: Build web interface
         working-directory: web
         run: npm run build && test -s dist/app/index.html
+      - name: Cache browsers for end-to-end tests
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+      - name: Install Chromium for end-to-end tests
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end tests of the web interface
+        working-directory: web
+        run: npm run e2e
       - name: Vet
         if: steps.mod.outputs.present == 'true'
         run: go vet ./...
@@ -54,7 +65,9 @@ jobs:
         if: always() && steps.mod.outputs.present == 'true'
         run: |
           web=()
-          [[ -f web/vitest.json ]] && web=(web/vitest.json)
+          for report in web/vitest.json web/playwright.json; do
+            [[ -f $report ]] && web+=("$report")
+          done
           scripts/evidence.sh "${web[@]}" < test.json > requirement-evidence.json && cat requirement-evidence.json
       - uses: actions/upload-artifact@v4
         if: always() && steps.mod.outputs.present == 'true'
@@ -64,3 +77,4 @@ jobs:
             requirement-evidence.json
             test.json
             web/vitest.json
+            web/playwright.json

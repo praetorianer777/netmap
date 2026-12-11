@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -p . && vite build",
     "test": "vitest run",
+    "e2e": "playwright test",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
@@ -16,6 +17,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
