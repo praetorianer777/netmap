@@ -17,7 +17,9 @@
 // know and pods that have finished are left out. ReplicaSets become no
 // elements either.
 // A workload carries its replica count and the addresses of its pods,
-// sorted, so that neither changes when pods are only replaced.
+// sorted, so that neither changes when pods are only replaced, and rides
+// over every k8s-node one of its pods runs on. A k8s-node carries its
+// internal and external addresses and its pod CIDRs.
 //
 // Other kinds in the list, such as Jobs, CronJobs, Secrets and ConfigMaps,
 // are ignored.
@@ -140,6 +142,16 @@ func (m objectMeta) controller() *ownerRef {
 
 type node struct {
 	Metadata objectMeta `json:"metadata"`
+	Spec     struct {
+		PodCIDR  string   `json:"podCIDR"`
+		PodCIDRs []string `json:"podCIDRs"`
+	} `json:"spec"`
+	Status struct {
+		Addresses []struct {
+			Type    string `json:"type"`
+			Address string `json:"address"`
+		} `json:"addresses"`
+	} `json:"status"`
 }
 
 type workload struct {
@@ -154,7 +166,10 @@ type workload struct {
 
 type pod struct {
 	Metadata objectMeta `json:"metadata"`
-	Status   struct {
+	Spec     struct {
+		NodeName string `json:"nodeName"`
+	} `json:"spec"`
+	Status struct {
 		Phase  string `json:"phase"`
 		PodIP  string `json:"podIP"`
 		PodIPs []struct {
@@ -367,10 +382,24 @@ func (b *builder) build(c *cluster) {
 	for _, n := range slices.SortedFunc(slices.Values(c.nodes), func(x, y node) int {
 		return cmp.Compare(x.Metadata.Name, y.Metadata.Name)
 	}) {
-		b.add(importer.NodeEntry{
-			Node:  graph.Node{ID: graph.ID("k8s-node:" + n.Metadata.Name), Type: "k8s-node", Layer: graph.L3},
-			Attrs: []graph.AttrValue{b.value("cluster", b.cluster), b.value("name", n.Metadata.Name)},
-		})
+		attrs := []graph.AttrValue{b.value("cluster", b.cluster), b.value("name", n.Metadata.Name)}
+		var addrs []string
+		for _, a := range n.Status.Addresses {
+			if a.Type == "InternalIP" || a.Type == "ExternalIP" {
+				addrs = append(addrs, a.Address)
+			}
+		}
+		if v := sortedList(addrs); v != "" {
+			attrs = append(attrs, b.value("addresses", v))
+		}
+		cidrs := n.Spec.PodCIDRs
+		if len(cidrs) == 0 && n.Spec.PodCIDR != "" {
+			cidrs = []string{n.Spec.PodCIDR}
+		}
+		if v := sortedList(cidrs); v != "" {
+			attrs = append(attrs, b.value("pod-cidrs", v))
+		}
+		b.add(importer.NodeEntry{Node: b.k8sNode(n.Metadata.Name), Attrs: attrs})
 	}
 
 	pods := map[workloadKey][]pod{}
@@ -404,6 +433,17 @@ func (b *builder) build(c *cluster) {
 			Node:  graph.Node{ID: k.id(), Type: "k8s-workload", Layer: graph.Overlay},
 			Attrs: attrs,
 		})
+		on := map[string]bool{}
+		for _, p := range pods[k] {
+			if p.Spec.NodeName != "" {
+				on[p.Spec.NodeName] = true
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(on)) {
+			lower := b.k8sNode(name)
+			b.add(importer.NodeEntry{Node: lower, Attrs: []graph.AttrValue{b.value("cluster", b.cluster), b.value("name", name)}})
+			b.frag.RidesOver = append(b.frag.RidesOver, importer.RidesOver{Upper: k.id(), Lower: lower.ID})
+		}
 	}
 
 	for _, s := range sortByName(c.services, func(s service) objectMeta { return s.Metadata }) {
@@ -414,27 +454,57 @@ func (b *builder) build(c *cluster) {
 	}
 }
 
+func (b *builder) k8sNode(name string) graph.Node {
+	return graph.Node{ID: graph.ID("k8s-node:" + name), Type: "k8s-node", Layer: graph.L3}
+}
+
 // podIPs lists the addresses of pods sorted and without repeats, so that
 // the value does not change when pods only change names or order.
 func podIPs(pods []pod) string {
-	var addrs []netip.Addr
-	var other []string
+	var ips []string
 	for _, p := range pods {
-		for _, ip := range p.ips() {
-			if a, err := netip.ParseAddr(ip); err == nil {
-				addrs = append(addrs, a)
-			} else {
-				other = append(other, ip)
-			}
+		ips = append(ips, p.ips()...)
+	}
+	return sortedList(ips)
+}
+
+// sortedList joins values, sorted and without repeats, with listSep.
+// Addresses and prefixes sort by value, before anything else.
+func sortedList(values []string) string {
+	type entry struct {
+		prefix netip.Prefix
+		ok     bool
+		s      string
+	}
+	entries := make([]entry, 0, len(values))
+	for _, v := range values {
+		if a, err := netip.ParseAddr(v); err == nil {
+			entries = append(entries, entry{netip.PrefixFrom(a, a.BitLen()), true, a.String()})
+		} else if p, err := netip.ParsePrefix(v); err == nil {
+			entries = append(entries, entry{p, true, p.String()})
+		} else if v != "" {
+			entries = append(entries, entry{s: v})
 		}
 	}
-	slices.SortFunc(addrs, netip.Addr.Compare)
-	slices.Sort(other)
-	out := make([]string, 0, len(addrs)+len(other))
-	for _, a := range slices.Compact(addrs) {
-		out = append(out, a.String())
+	slices.SortFunc(entries, func(x, y entry) int {
+		switch {
+		case x.ok && y.ok:
+			return cmp.Or(x.prefix.Addr().Compare(y.prefix.Addr()), cmp.Compare(x.prefix.Bits(), y.prefix.Bits()))
+		case x.ok != y.ok:
+			if x.ok {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(x.s, y.s)
+	})
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if len(out) == 0 || out[len(out)-1] != e.s {
+			out = append(out, e.s)
+		}
 	}
-	return strings.Join(append(out, slices.Compact(other)...), listSep)
+	return strings.Join(out, listSep)
 }
 
 // listSep separates the entries of an attribute that holds a list.
