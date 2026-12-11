@@ -9,3 +9,4 @@ requirement-evidence.json
 # local suite configuration, not published
 CLAUDE.md
 .mcp.json
+/data/
