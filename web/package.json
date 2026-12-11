@@ -8,6 +8,7 @@
     "build": "tsc -p . && vite build",
     "test": "vitest run",
     "e2e": "playwright test",
+    "journeys": "playwright test -c playwright.journeys.config.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
