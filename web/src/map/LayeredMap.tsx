@@ -19,7 +19,9 @@ const noLocations: Location[] = [];
  * panel of the selected element beside it; all layers start switched on
  * and no site starts collapsed. Locations created and nodes placed in the
  * panel show on the map at once; an element removed in its panel leaves the
- * map, which reads the graph again.
+ * map, which reads the graph again. With every layer switched off, a
+ * message takes the map's place; the map stays mounted so it keeps its
+ * state.
  */
 export function LayeredMap() {
 	const [layers, setLayers] = useState<ReadonlySet<Layer>>(
@@ -96,7 +98,15 @@ export function LayeredMap() {
 				)}
 				<ElementPanel selected={element} onRemoved={removed} />
 			</aside>
-			<div className="min-w-0 flex-1">
+			{layers.size === 0 && (
+				<p
+					role="status"
+					className="flex min-w-0 flex-1 items-center justify-center p-4 text-slate-500"
+				>
+					No layer is selected. Switch on a layer to see the map.
+				</p>
+			)}
+			<div className="min-w-0 flex-1" hidden={layers.size === 0}>
 				<TopologyMap
 					key={generation}
 					layers={layers}

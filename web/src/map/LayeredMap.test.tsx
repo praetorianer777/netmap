@@ -168,3 +168,47 @@ test("hidden-layer endpoints are shown muted", async (ctx) => {
 	await waitFor(() => expect(mutedNodes(container)).toEqual([]));
 	expect(shownNodes(container)).toEqual(["n1", "n2", "n3", "n4"]);
 });
+
+test("shows a no-layer-selected message when every layer is switched off", async (ctx) => {
+	verifies(ctx, "NETMAP-R101");
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(
+			async (url: string) =>
+				new Response(
+					JSON.stringify(
+						url.endsWith("/locations") ? { locations: [] } : graph,
+					),
+					{ headers: { "Content-Type": "application/json" } },
+				),
+		),
+	);
+
+	const { container } = render(
+		<div style={{ width: 1000, height: 600 }}>
+			<LayeredMap />
+		</div>,
+	);
+	await waitFor(() =>
+		expect(shownEdges(container)).toEqual(["l1", "l2", "l3"]),
+	);
+	const map = container.querySelector(".react-flow")!;
+	const message = /no layer is selected/i;
+	expect(screen.queryByText(message)).not.toBeInTheDocument();
+	expect(map).toBeVisible();
+
+	const layers = ["optical", "physical", "l2", "l3", "overlay", "cloud"];
+	for (const layer of layers.slice(0, -1)) {
+		fireEvent.click(screen.getByRole("checkbox", { name: layer }));
+	}
+	expect(screen.queryByText(message)).not.toBeInTheDocument();
+	fireEvent.click(screen.getByRole("checkbox", { name: "cloud" }));
+
+	expect(screen.getByRole("status")).toHaveTextContent(message);
+	expect(map).not.toBeVisible();
+
+	fireEvent.click(screen.getByRole("checkbox", { name: "physical" }));
+	expect(screen.queryByText(message)).not.toBeInTheDocument();
+	expect(map).toBeVisible();
+	await waitFor(() => expect(shownNodes(container)).toEqual(["n1", "n2"]));
+});

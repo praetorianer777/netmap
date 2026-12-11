@@ -93,6 +93,12 @@ test("a user removes a value and a node, after the refusal names what depends on
 	);
 	await waitFor(() => expect(shownNodes(container)).toEqual(["a1", "b1"]));
 	fireEvent.click(container.querySelector('.react-flow__node[data-id="a1"]')!);
+	await screen.findByRole("region", { name: "node a1" });
+	fireEvent.keyDown(document.body, { key: "Escape" });
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "node a1" })).toBeNull(),
+	);
+	fireEvent.click(container.querySelector('.react-flow__node[data-id="a1"]')!);
 	const panel = await screen.findByRole("region", { name: "node a1" });
 
 	fireEvent.click(
