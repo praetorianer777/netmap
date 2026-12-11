@@ -8,6 +8,7 @@ export interface ElementData extends Record<string, unknown> {
   label: string;
   type: string;
   layer: Layer;
+  muted?: boolean;
 }
 
 export type ElementNode = Node<ElementData, 'element'>;
