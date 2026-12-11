@@ -78,14 +78,18 @@ export function ImportForm({ onConfirmed }: Props) {
 		setBusy(true);
 		setError(undefined);
 		try {
-			setStaged(
-				await stageImport(
-					input,
-					askHost ? host : undefined,
-					format,
-					network,
-				),
+			const result = await stageImport(
+				input,
+				askHost ? host : undefined,
+				format,
+				network,
 			);
+			if (result.applied) {
+				reset();
+				onConfirmed?.();
+			} else {
+				setStaged(result);
+			}
 		} catch (err) {
 			if (
 				err instanceof ApiError &&

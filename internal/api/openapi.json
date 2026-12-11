@@ -945,7 +945,7 @@
       "post": {
         "operationId": "postImport",
         "summary": "Read an input and stage it as a pending import.",
-        "description": "Reads one input and stages it as a pending import. The graph does not change: the response shows what confirming the import would change. The request body is read by its Content-Type. A multipart/form-data body uploads a file in the field file or carries pasted text in the field text; an application/x-www-form-urlencoded body carries pasted text in the field text. Such a form must carry exactly one of file and text, and the input must not be empty or blank. Any other Content-Type, or none, makes the whole body the input. The input is read in the format that format names, or in the format detected when format is absent. Some inputs do not name the host they describe, such as a netplan file or the output of ip -j addr, bpftool net -j or lldpctl -f json: for these, host must give the host's name, which becomes the host's identity in the graph. Without it the answer is 422 with the code host_needed and nothing is staged; ask the user for the name and post the input again with host. For the output of kubectl get -o json, host gives the name of the cluster instead. network names the isolated network, such as a site or a customer, that every IP address and subnet of the input belongs to; equal addresses of different networks stay apart. format, source, host and network may be given as form fields or as query parameters; a non-empty form field wins over the query parameter of the same name. The whole request body may hold at most 8 MiB (8388608 bytes).",
+        "description": "Reads one input and stages it as a pending import. The graph does not change: the response shows what confirming the import would change. The request body is read by its Content-Type. A multipart/form-data body uploads a file in the field file or carries pasted text in the field text; an application/x-www-form-urlencoded body carries pasted text in the field text. Such a form must carry exactly one of file and text, and the input must not be empty or blank. Any other Content-Type, or none, makes the whole body the input. The input is read in the format that format names, or in the format detected when format is absent. Some inputs do not name the host they describe, such as a netplan file or the output of ip -j addr, bpftool net -j or lldpctl -f json: for these, host must give the host's name, which becomes the host's identity in the graph. Without it the answer is 422 with the code host_needed and nothing is staged; ask the user for the name and post the input again with host. For the output of kubectl get -o json, host gives the name of the cluster instead. network names the isolated network, such as a site or a customer, that every IP address and subnet of the input belongs to; equal addresses of different networks stay apart. format, source, host and network may be given as form fields or as query parameters; a non-empty form field wins over the query parameter of the same name. The whole request body may hold at most 8 MiB (8388608 bytes). When the source of the import is marked for automatic application (see /auto-apply), the import is applied at once, including the removal of what the source no longer reports, and recorded in the change history like a confirmed import; the answer is then 200 with applied true. Imports from other sources wait for confirmation.",
         "parameters": [
           {
             "name": "format",
@@ -1082,6 +1082,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "The import's source is marked for automatic application and the import was applied; the body lists what it changed and applied is true.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
           "201": {
             "description": "The import is pending; its URL is in Location.",
             "headers": {
@@ -1135,6 +1145,16 @@
           },
           "422": {
             "description": "The input cannot be imported as it stands. With the code host_needed the input does not name its host and the request gave none: post it again with host. With the code host_mismatch the input names a different host than host. With the code host_not_taken the format reads its host from the input and takes no host. Without a code the input cannot be merged into the graph, for example because an element matches several graph elements.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The import's source is marked for automatic application, and applying or saving the import failed; changes made before the failure stay.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1563,6 +1583,88 @@
           },
           "500": {
             "description": "The positions could not be saved; none of them was stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auto-apply": {
+      "get": {
+        "operationId": "getAutoApply",
+        "summary": "Sources whose imports apply without confirmation.",
+        "description": "Lists the sources marked for automatic application, sorted. An import from such a source is applied when it is posted, including removals, without waiting for confirmation. The marks are held in memory and start empty when netmap starts.",
+        "responses": {
+          "200": {
+            "description": "The marked sources.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoApply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putAutoApply",
+        "summary": "Mark the sources whose imports apply without confirmation.",
+        "description": "Replaces the set of sources marked for automatic application with the sources the body lists; an empty list makes every import wait for confirmation again. Imports already pending are not applied by this. The body may hold at most 8 MiB (8388608 bytes).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutoApply"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Stored."
+          },
+          "400": {
+            "description": "The body is not an object with the array sources, or a source is empty or blank.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 8 MiB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2083,7 +2185,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "ID of the pending import."
+            "description": "ID of the pending import; it names no pending import when applied is true."
           },
           "importer": {
             "type": "string",
@@ -2102,13 +2204,18 @@
               "type": "string"
             },
             "description": "What the importer read but could not take in, such as a file the input refers to, each naming its place in the input. Left out when there is none."
+          },
+          "applied": {
+            "type": "boolean",
+            "description": "True when the import was applied without confirmation because its source is marked for automatic application; the preview then lists what was changed."
           }
         },
         "required": [
           "id",
           "importer",
           "source",
-          "preview"
+          "preview",
+          "applied"
         ]
       },
       "Preview": {
@@ -2759,6 +2866,23 @@
           }
         },
         "additionalProperties": false
+      },
+      "AutoApply": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Sources whose imports apply without confirmation, such as cluster:prod or importer:netplan:web01."
+          }
+        },
+        "required": [
+          "sources"
+        ]
       }
     },
     "responses": {

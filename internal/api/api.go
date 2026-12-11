@@ -86,6 +86,8 @@ var routes = []route{
 	{http.MethodDelete, "/discoveries/{id}", (*Server).cancelDiscovery},
 	{http.MethodGet, "/positions", (*Server).getPositions},
 	{http.MethodPut, "/positions", (*Server).putPositions},
+	{http.MethodGet, "/auto-apply", (*Server).getAutoApply},
+	{http.MethodPut, "/auto-apply", (*Server).putAutoApply},
 }
 
 // Server is the API's http.Handler. It serves one graph, either an empty
@@ -110,6 +112,8 @@ type Server struct {
 	formats   map[string]string
 
 	positions positions
+
+	autoApply autoApply
 
 	discoveries discoveries
 
@@ -455,6 +459,10 @@ type importJSON struct {
 	Source   string        `json:"source"`
 	Preview  merge.Preview `json:"preview"`
 	Notes    []string      `json:"notes,omitempty"`
+	// Applied is true when the import's source is marked for automatic
+	// application and the import was applied without waiting for
+	// confirmation; ID then names no pending import.
+	Applied bool `json:"applied"`
 }
 
 type ambiguousJSON struct {
@@ -509,20 +517,24 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	frag.SetNetwork(network)
-	// Staging only reads the graph, so readers may run alongside it;
-	// Pending serialises its own calls.
-	s.mu.RLock()
-	staged, err := s.pending.Stage(frag, source)
-	s.mu.RUnlock()
+	staged, applied, err := s.stageOrApply(frag, source)
+	if isApplyError(err) {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if applied {
+		writeJSON(w, http.StatusOK, importJSON{staged.ID, imp.Name(), staged.Source, staged.Preview, staged.Notes, true})
 		return
 	}
 	s.formatsMu.Lock()
 	s.formats[staged.ID] = imp.Name()
 	s.formatsMu.Unlock()
 	w.Header().Set("Location", Prefix+"/imports/"+staged.ID)
-	writeJSON(w, http.StatusCreated, importJSON{staged.ID, imp.Name(), staged.Source, staged.Preview, staged.Notes})
+	writeJSON(w, http.StatusCreated, importJSON{staged.ID, imp.Name(), staged.Source, staged.Preview, staged.Notes, false})
 }
 
 // Error codes of a 422 from POST /imports about the host an input
@@ -703,7 +715,7 @@ func (s *Server) getImport(w http.ResponseWriter, r *http.Request) {
 	s.formatsMu.Lock()
 	format := s.formats[staged.ID]
 	s.formatsMu.Unlock()
-	writeJSON(w, http.StatusOK, importJSON{staged.ID, format, staged.Source, staged.Preview, staged.Notes})
+	writeJSON(w, http.StatusOK, importJSON{staged.ID, format, staged.Source, staged.Preview, staged.Notes, false})
 }
 
 func (s *Server) confirmImport(w http.ResponseWriter, r *http.Request) {

@@ -59,8 +59,9 @@ async function apiError(res: Response, what: string): Promise<ApiError> {
  * sent only when it is not blank, and format, the name of the importer to
  * read the input with, only when given. network, the isolated network every
  * IP address and subnet of the input belongs to, is sent only when it is not
- * blank; the API uses "default" without one. Throws an ApiError when the API
- * refuses the input.
+ * blank; the API uses "default" without one. An import whose source is
+ * marked for automatic application comes back already applied, with applied
+ * set. Throws an ApiError when the API refuses the input.
  */
 export async function stageImport(
 	input: ImportInput,
@@ -88,7 +89,7 @@ export async function stageImport(
 		headers: { Accept: "application/json" },
 		body: form,
 	});
-	if (res.status !== 201) {
+	if (res.status !== 201 && res.status !== 200) {
 		throw await apiError(res, `POST ${url}`);
 	}
 	return (await res.json()) as StagedImport;

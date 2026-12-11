@@ -283,6 +283,8 @@ export interface PendingImport {
   importer: string;
   source: string;
   preview: Preview;
+  /** True when the source is marked for automatic application and the import was applied at once. */
+  applied?: boolean;
 }
 
 export function fetchImport(id: string, signal?: AbortSignal): Promise<PendingImport> {
