@@ -41,14 +41,42 @@ test("a link is hidden when its own layer is off, even with both ends shown", ()
 	expect(ids(v.links)).toEqual(["cable", "route"]);
 });
 
-test("a link is hidden when one of its ends is on a layer that is off", () => {
+test("a link on a selected layer shows and mutes its ends on layers that are off", () => {
 	const v = visibleElements(graph, new Set<Layer>(["l2", "l3"]));
 	expect(ids(v.nodes)).toEqual(["e1", "r1"]);
+	expect(ids(v.links)).toEqual(["access", "cross", "route"]);
+	expect(ids(v.muted)).toEqual(["p1", "p2"]);
+});
+
+test("nodes on selected layers are never muted", () => {
+	for (const layers of [
+		["physical", "l2", "l3"],
+		["physical"],
+		["physical", "l3"],
+	] as Layer[][]) {
+		expect(visibleElements(graph, new Set(layers)).muted.size).toBe(0);
+	}
+});
+
+test("a node on a layer that is off and without a shown link stays hidden", () => {
+	const v = visibleElements(graph, new Set<Layer>(["l3"]));
+	expect(ids(v.nodes)).toEqual(["r1"]);
 	expect(ids(v.links)).toEqual(["route"]);
+	expect(v.muted.size).toBe(0);
+});
+
+test("a link to a node missing from the graph is not shown", () => {
+	const v = visibleElements(
+		{ nodes: graph.nodes, links: [{ ...el("ghost", "l2"), a: "e1", b: "nope" }] },
+		new Set<Layer>(["l2"]),
+	);
+	expect(v.links.size).toBe(0);
+	expect(v.muted.size).toBe(0);
 });
 
 test("no layer shows nothing", () => {
 	const v = visibleElements(graph, new Set<Layer>());
 	expect(v.nodes.size).toBe(0);
 	expect(v.links.size).toBe(0);
+	expect(v.muted.size).toBe(0);
 });

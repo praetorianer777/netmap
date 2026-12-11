@@ -12,7 +12,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { fetchGraph, type Graph, type Layer } from '../api';
 import { ElementNode, layerFill } from './ElementNode';
-import { LAYERS, visibleElements } from './filter';
+import { LAYERS, showNode, visibleElements } from './filter';
 import { layout, type ElementNode as ElementNodeType } from './layout';
 import { useUnderlayHighlight } from './useUnderlayHighlight';
 
@@ -24,7 +24,8 @@ const noGraph: Graph = { nodes: [], links: [] };
  * The map of the network: every node and link of the graph, laid out once
  * when it loads. Users pan, zoom and drag nodes; the new positions live only
  * in this view. Nodes and links off the given layers are hidden, not removed,
- * so the others keep their place. Selecting a node or link highlights what it
+ * so the others keep their place; a node off the layers that ends a shown link
+ * is drawn muted. Selecting a node or link highlights what it
  * rides over.
  */
 export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer> }) {
@@ -33,7 +34,7 @@ export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer
   const [status, setStatus] = useState<'loading' | 'ready' | Error>('loading');
   const [graph, setGraph] = useState<Graph>();
   const visible = useMemo(() => visibleElements(graph ?? noGraph, layers), [graph, layers]);
-  const layeredNodes = useMemo(() => nodes.map((n) => ({ ...n, hidden: !visible.nodes.has(n.id) })), [nodes, visible]);
+  const layeredNodes = useMemo(() => nodes.map((n) => showNode(n, visible)), [nodes, visible]);
   const layeredEdges = useMemo(() => edges.map((e) => ({ ...e, hidden: !visible.links.has(e.id) })), [edges, visible]);
   const shown = useUnderlayHighlight(graph, layeredNodes, layeredEdges);
 
