@@ -20,7 +20,7 @@ func TestElementIDWithSlashIsAddressable(t *testing.T) {
 	var imp importJSON
 	c.do(http.MethodPost, "/imports?source=netplan:web01&host=web01", readFile(t, "../importer/netplan/testdata/web01.yaml"), http.StatusCreated, &imp)
 	c.do(http.MethodPost, "/imports/"+imp.ID+"/confirm", "", http.StatusNoContent, nil)
-	c.do(http.MethodPost, "/imports?source=lldpd:leaf1&host=leaf1", readFile(t, "../importer/lldpd/testdata/single.json"), http.StatusCreated, &imp)
+	c.do(http.MethodPost, "/imports?source=lldpd:web01&host=web01", readFile(t, "../importer/lldpd/testdata/single.json"), http.StatusCreated, &imp)
 	c.do(http.MethodPost, "/imports/"+imp.ID+"/confirm", "", http.StatusNoContent, nil)
 	var g graphJSON
 	c.do(http.MethodGet, "/graph", "", http.StatusOK, &g)
