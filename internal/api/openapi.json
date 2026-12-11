@@ -46,7 +46,7 @@
       "post": {
         "operationId": "signIn",
         "summary": "Sign in.",
-        "description": "Checks a user's name and password and sets the session cookie netmap_session (HttpOnly, SameSite=Strict, path /api/, valid for 12 hours). Sessions live in memory: a restart signs everybody out. Users are added on the server with `netmap user add <name>`. After 5 failed sign-ins from one address within 15 minutes, further sign-ins from it are refused with 429 until the 15 minutes have passed. Answers without a session.",
+        "description": "Checks a user's name and password and sets the session cookie netmap_session (HttpOnly, SameSite=Strict, Secure when netmap serves HTTPS, path /api/, valid for 12 hours). Sessions live in memory: a restart signs everybody out. Users are added on the server with `netmap user add <name>`. After 5 failed sign-ins from one address within 15 minutes, further sign-ins from it are refused with 429 until the 15 minutes have passed. Answers without a session.",
         "security": [
           {}
         ],

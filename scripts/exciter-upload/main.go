@@ -1,7 +1,7 @@
 // Command exciter-upload sends the test results of a CI run to Exciter as
 // JUnit, and the requirement keys tagged in the tests as a code scan.
 //
-//	go run ./scripts/exciter-upload -go test.json -vitest web/vitest.json -playwright web/playwright.json
+//	go run ./scripts/exciter-upload -go test.json -vitest web/vitest.json -playwright web/playwright.json [-playwright web/playwright-journeys.json]
 //
 // It reads EXCITER_URL and EXCITER_TOKEN, and the commit, branch, repository
 // and run from the GITHUB_* variables of GitHub Actions. With -dry-run it only
@@ -31,11 +31,22 @@ import (
 )
 
 type options struct {
-	root, goReport, vitest, playwright, out string
-	project, job, word                      string
-	dryRun                                  bool
-	wait                                    time.Duration
-	poll                                    time.Duration
+	root, goReport, vitest, out string
+	playwright                  reports
+	project, job, word          string
+	dryRun                      bool
+	wait                        time.Duration
+	poll                        time.Duration
+}
+
+// reports is a flag that may be given several times, one report each.
+type reports []string
+
+func (r *reports) String() string { return strings.Join(*r, ",") }
+
+func (r *reports) Set(v string) error {
+	*r = append(*r, v)
+	return nil
 }
 
 type ciRun struct {
@@ -48,7 +59,7 @@ func main() {
 	flag.StringVar(&o.root, "root", ".", "repository root")
 	flag.StringVar(&o.goReport, "go", "", "go test -json output")
 	flag.StringVar(&o.vitest, "vitest", "", "Vitest JSON report")
-	flag.StringVar(&o.playwright, "playwright", "", "Playwright JSON report")
+	flag.Var(&o.playwright, "playwright", "Playwright JSON report; repeat the flag for several")
 	flag.StringVar(&o.out, "out", "junit", "folder for the JUnit files")
 	flag.StringVar(&o.project, "project", "NETMAP", "Exciter project key")
 	flag.StringVar(&o.job, "job", "", "CI job that ran the tests")
@@ -131,7 +142,9 @@ func writeJUnit(o options, root string) ([]string, error) {
 	sources := []source{
 		{o.goReport, "go", junit.FromGo},
 		{o.vitest, "vitest", func(r io.Reader) (junit.Suites, error) { return junit.FromVitest(r, root) }},
-		{o.playwright, "playwright", func(r io.Reader) (junit.Suites, error) { return junit.FromPlaywright(r, root) }},
+	}
+	for _, p := range o.playwright {
+		sources = append(sources, source{p, strings.TrimSuffix(filepath.Base(p), ".json"), func(r io.Reader) (junit.Suites, error) { return junit.FromPlaywright(r, root) }})
 	}
 	if err := os.MkdirAll(o.out, 0o755); err != nil {
 		return nil, err
