@@ -1,0 +1,88 @@
+package api
+
+import (
+	"net/http"
+	"slices"
+	"testing"
+
+	"github.com/praetorianer777/netmap/internal/graph"
+)
+
+func TestDrift(t *testing.T) {
+	s := newTestServer(t)
+	c := client{t: t, s: s, doc: openAPIDoc(t)}
+
+	var empty driftReportJSON
+	c.do(http.MethodGet, "/drift", "", http.StatusOK, &empty)
+	if empty.Drift == nil || len(empty.Drift) != 0 {
+		t.Errorf("GET drift on an empty graph = %+v, want an empty list", empty)
+	}
+
+	for _, n := range []graph.Node{
+		{ID: "sw1", Type: "switch", Layer: graph.Physical},
+		{ID: "sw2", Type: "switch", Layer: graph.Physical},
+	} {
+		if err := s.g.AddNode(n, graph.AttrValue{Name: "hostname", State: graph.Observed, Value: string(n.ID), Source: "test"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, v := range []struct {
+		id                 graph.ID
+		name               string
+		intended, observed string
+	}{
+		{"sw1", "model", "QFX5120", "QFX5110"},
+		{"sw1", "vendor", "Juniper", "Arista"},
+		{"sw2", "model", "QFX5120", "QFX5110"},
+		{"sw2", "vendor", "Juniper", "Juniper"},
+	} {
+		if err := s.g.SetAttr(v.id, graph.Intended, v.name, v.intended, "user:alice"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.g.SetAttr(v.id, graph.Observed, v.name, v.observed, "collector:snmp"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{"", []string{"sw1 model", "sw1 vendor", "sw2 model"}},
+		{"?element=sw1", []string{"sw1 model", "sw1 vendor"}},
+		{"?element=sw1&element=sw2", []string{"sw1 model", "sw1 vendor", "sw2 model"}},
+		{"?attr=model", []string{"sw1 model", "sw2 model"}},
+		{"?attr=model&attr=vendor", []string{"sw1 model", "sw1 vendor", "sw2 model"}},
+		{"?layer=physical", []string{"sw1 model", "sw1 vendor", "sw2 model"}},
+		{"?layer=l2&layer=l3", nil},
+		{"?layer=l2&layer=physical&attr=model", []string{"sw1 model", "sw2 model"}},
+		{"?element=sw2&layer=physical&attr=model", []string{"sw2 model"}},
+		{"?element=nope", nil},
+		{"?attr=nope", nil},
+	} {
+		var got driftReportJSON
+		c.do(http.MethodGet, "/drift"+tc.query, "", http.StatusOK, &got)
+		var keys []string
+		for _, d := range got.Drift {
+			keys = append(keys, string(d.ID)+" "+d.Name)
+		}
+		if !slices.Equal(keys, tc.want) {
+			t.Errorf("GET drift%s = %v, want %v", tc.query, keys, tc.want)
+		}
+	}
+
+	var one driftReportJSON
+	c.do(http.MethodGet, "/drift?element=sw1&attr=model", "", http.StatusOK, &one)
+	if len(one.Drift) != 1 {
+		t.Fatalf("GET drift?element=sw1&attr=model = %+v, want one entry", one.Drift)
+	}
+	d := one.Drift[0]
+	if d.Intended.Value != "QFX5120" || d.Intended.Source != "user:alice" || d.Intended.At.IsZero() ||
+		d.Observed.Value != "QFX5110" || d.Observed.Source != "collector:snmp" || d.Observed.At.IsZero() {
+		t.Errorf("GET drift?element=sw1&attr=model = %+v, want intended QFX5120 from user:alice and observed QFX5110 from collector:snmp, both with a time", d)
+	}
+
+	for _, q := range []string{"?layer=l9", "?layer=", "?layer=physical&layer=L2"} {
+		c.do(http.MethodGet, "/drift"+q, "", http.StatusBadRequest, nil)
+	}
+}

@@ -232,6 +232,79 @@
         }
       }
     },
+    "/drift": {
+      "get": {
+        "operationId": "getDrift",
+        "summary": "Attributes whose intended and observed values differ, optionally narrowed to some elements, layers or attributes.",
+        "description": "Lists every attribute of a node or link that has both an intended and an observed value that do not denote the same value of the attribute's value type, ordered by element id and then attribute name. Each of the parameters element, layer and attr may be given several times. Several values of one parameter widen the list (OR); different parameters narrow it (AND): layer=l2&layer=l3&attr=mtu lists MTU drift of elements on l2 or l3. Without parameters all drift is listed. An element id or attribute name the graph does not hold matches nothing.",
+        "parameters": [
+          {
+            "name": "element",
+            "in": "query",
+            "required": false,
+            "description": "Id of a node or link whose drift is listed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "layer",
+            "in": "query",
+            "required": false,
+            "description": "Layer of the nodes and links whose drift is listed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Layer"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "attr",
+            "in": "query",
+            "required": false,
+            "description": "Name of an attribute whose drift is listed, such as mtu.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": "form",
+            "explode": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The drift the parameters keep.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriftReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A layer is not one of the known layers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/imports": {
       "post": {
         "operationId": "postImport",
@@ -1142,6 +1215,71 @@
           "at",
           "source",
           "id"
+        ]
+      },
+      "DriftReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "drift": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Drift"
+            }
+          }
+        },
+        "required": [
+          "drift"
+        ]
+      },
+      "Drift": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "An attribute whose intended value differs from its observed value.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The node or link."
+          },
+          "name": {
+            "type": "string",
+            "description": "The attribute name."
+          },
+          "intended": {
+            "$ref": "#/components/schemas/DatedValue"
+          },
+          "observed": {
+            "$ref": "#/components/schemas/DatedValue"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "intended",
+          "observed"
+        ]
+      },
+      "DatedValue": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "description": "Importer, collector or person that supplied the value, such as importer:netplan."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the graph stored the value."
+          }
+        },
+        "required": [
+          "value",
+          "source",
+          "at"
         ]
       }
     }
