@@ -22,6 +22,7 @@ import (
 	"github.com/praetorianer777/netmap/internal/graph"
 	"github.com/praetorianer777/netmap/internal/importer"
 	_ "github.com/praetorianer777/netmap/internal/importer/bpftool"
+	_ "github.com/praetorianer777/netmap/internal/importer/ifupdown"
 	_ "github.com/praetorianer777/netmap/internal/importer/iproute2"
 	_ "github.com/praetorianer777/netmap/internal/importer/lldpd"
 	_ "github.com/praetorianer777/netmap/internal/importer/netplan"
@@ -75,7 +76,7 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	var cfg config
 	fs := flag.NewFlagSet("netmap", flag.ContinueOnError)
 	fs.SetOutput(out)
-	fs.StringVar(&cfg.listen, "listen", defaultListen, "address to serve the web interface on")
+	fs.StringVar(&cfg.listen, "listen", defaultListen, "address to serve the web interface on (empty means the default)")
 	fs.StringVar(&cfg.typesDir, "types-dir", "", "folder of user type definitions, reloaded on change (default $"+typesDirEnv+", else "+defaultTypesDir+")")
 	fs.StringVar(&cfg.dataDir, "data-dir", "", "folder the graph and its history are kept in, created if missing (default $"+dataDirEnv+", else "+defaultDataDir+")")
 	fs.StringVar(&cfg.tlsCert, "tls-cert", "", "PEM certificate file, chain included; with --tls-key netmap serves HTTPS only")
@@ -95,6 +96,9 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	}
 	if !cfg.typesDirSet {
 		cfg.typesDir = defaultTypesDir
+	}
+	if cfg.listen == "" {
+		cfg.listen = defaultListen
 	}
 	if cfg.dataDir == "" {
 		cfg.dataDir = os.Getenv(dataDirEnv)
@@ -116,7 +120,9 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 // each confirmed import and the positions after each change to them. When
 // signIn is not nil, the API answers only requests signed in with it; the
 // web interface's files and /healthz hold nothing of the graph and answer
-// everyone, so that a browser can load the sign-in form.
+// everyone, so that a browser can load the sign-in form. A nil signIn
+// means netmap listens on the local machine only, and the API then refuses
+// changes addressed to any host but the local machine.
 func newServer(live *types.Live, st *store.Store, signIn *auth.Auth) http.Handler {
 	h, _ := newServerAPI(live, st, signIn)
 	return h
@@ -129,6 +135,8 @@ func newServerAPI(live *types.Live, st *store.Store, signIn *auth.Auth) (http.Ha
 	apiHandler := api.NewForGraph(st.Graph(), live, importer.Default(), st.Sync)
 	if signIn != nil {
 		apiHandler.RequireSignIn(signIn)
+	} else {
+		apiHandler.OnlyLocalHosts()
 	}
 	stored := st.Positions()
 	initial := make(map[graph.ID]api.Position, len(stored))

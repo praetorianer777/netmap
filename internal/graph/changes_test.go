@@ -20,24 +20,24 @@ func TestChangesBetween(t *testing.T) {
 	g := New(anyTypes{})
 	g.now = func() time.Time { return clock }
 
-	if err := g.AddNode(Node{ID: "sw1", Layer: Physical},
+	if err := g.AddNode(Node{ID: "sw1", Layer: Physical, Source: "importer:netplan"},
 		AttrValue{"mtu", Observed, "1500", "importer:netplan"},
 		AttrValue{"hostname", Intended, "sw1", "importer:netplan"},
 	); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.AddNode(Node{ID: "sw2", Layer: Physical},
+	if err := g.AddNode(Node{ID: "sw2", Layer: Physical, Source: "collector:snmp"},
 		AttrValue{"hostname", Intended, "sw2", "user:alice"},
 		AttrValue{"hostname", Observed, "sw2", "collector:snmp"},
 	); err != nil {
 		t.Fatal(err)
 	}
-	mustAddLocation(t, g, Location{ID: "eu", Level: Region})
-	mustAddLocation(t, g, Location{ID: "fra1", Level: Site, Parent: "eu"})
-	mustAddLocation(t, g, Location{ID: "ber1", Level: Site, Parent: "eu"})
+	mustAddLocation(t, g, Location{ID: "eu", Level: Region, Source: "user:alice"})
+	mustAddLocation(t, g, Location{ID: "fra1", Level: Site, Parent: "eu", Source: "user:alice"})
+	mustAddLocation(t, g, Location{ID: "ber1", Level: Site, Parent: "eu", Source: "user:alice"})
 
 	clock = t2
-	mustAddLink(t, g, Link{ID: "cable1", Layer: Physical, A: "sw1", B: "sw2"})
+	mustAddLink(t, g, Link{ID: "cable1", Layer: Physical, A: "sw1", B: "sw2", Source: "collector:lldp"})
 	mustAddLink(t, g, Link{ID: "tunnel", Layer: Overlay, A: "sw1", B: "sw2"})
 	mustPlace(t, g, "sw1", "fra1")
 
@@ -54,26 +54,26 @@ func TestChangesBetween(t *testing.T) {
 		{Kind: Added, Subject: SubjectNode, At: t1, Source: "importer:netplan", ID: "sw1"},
 		{Kind: Added, Subject: SubjectValue, At: t1, Source: "importer:netplan", ID: "sw1", Name: "hostname", State: Intended, New: "sw1"},
 		{Kind: Added, Subject: SubjectValue, At: t1, Source: "importer:netplan", ID: "sw1", Name: "mtu", State: Observed, New: "1500"},
-		{Kind: Added, Subject: SubjectNode, At: t1, ID: "sw2"},
+		{Kind: Added, Subject: SubjectNode, At: t1, Source: "collector:snmp", ID: "sw2"},
 		{Kind: Added, Subject: SubjectValue, At: t1, Source: "user:alice", ID: "sw2", Name: "hostname", State: Intended, New: "sw2"},
 		{Kind: Added, Subject: SubjectValue, At: t1, Source: "collector:snmp", ID: "sw2", Name: "hostname", State: Observed, New: "sw2"},
-		{Kind: Added, Subject: SubjectLocation, At: t1, ID: "eu"},
-		{Kind: Added, Subject: SubjectLocation, At: t1, ID: "fra1"},
-		{Kind: Added, Subject: SubjectLocation, At: t1, ID: "ber1"},
+		{Kind: Added, Subject: SubjectLocation, At: t1, Source: "user:alice", ID: "eu"},
+		{Kind: Added, Subject: SubjectLocation, At: t1, Source: "user:alice", ID: "fra1"},
+		{Kind: Added, Subject: SubjectLocation, At: t1, Source: "user:alice", ID: "ber1"},
 	}
 	atT2 := []Change{
-		{Kind: Added, Subject: SubjectLink, At: t2, ID: "cable1"},
-		{Kind: Added, Subject: SubjectLink, At: t2, ID: "tunnel"},
-		{Kind: Added, Subject: SubjectPlacement, At: t2, ID: "sw1", New: "fra1"},
+		{Kind: Added, Subject: SubjectLink, At: t2, Source: "collector:lldp", ID: "cable1"},
+		{Kind: Added, Subject: SubjectLink, At: t2, Source: UnknownSource, ID: "tunnel"},
+		{Kind: Added, Subject: SubjectPlacement, At: t2, Source: "user:test", ID: "sw1", New: "fra1"},
 	}
 	atT3 := []Change{
-		{Kind: Added, Subject: SubjectRidesOver, At: t3, ID: "tunnel", Lower: "cable1"},
+		{Kind: Added, Subject: SubjectRidesOver, At: t3, Source: "user:test", ID: "tunnel", Lower: "cable1"},
 		{Kind: Added, Subject: SubjectValue, At: t3, Source: "user:alice", ID: "sw1", Name: "mtu", State: Intended, New: "9216"},
 	}
 	atT4 := []Change{
 		{Kind: Changed, Subject: SubjectValue, At: t4, Source: "collector:snmp", ID: "sw1", Name: "mtu", State: Observed, Old: "1500", New: "9000"},
 		{Kind: Changed, Subject: SubjectValue, At: t4, Source: "collector:snmp", ID: "sw1", Name: "mtu", State: Observed, Old: "9000", New: "9216"},
-		{Kind: Changed, Subject: SubjectPlacement, At: t4, ID: "sw1", Old: "fra1", New: "ber1"},
+		{Kind: Changed, Subject: SubjectPlacement, At: t4, Source: "user:test", ID: "sw1", Old: "fra1", New: "ber1"},
 	}
 
 	for _, tc := range []struct {
