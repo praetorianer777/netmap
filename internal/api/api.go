@@ -12,6 +12,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -492,7 +493,11 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if source == "" {
-		source = importer.Source(imp, in.input, host)
+		file := strings.TrimSpace(r.URL.Query().Get("name"))
+		if f := cmp.Or(strings.TrimSpace(in.name), strings.TrimSpace(in.fileName)); f != "" {
+			file = f
+		}
+		source = importer.Source(imp, in.input, importer.Origin{Host: host, Network: network, File: file})
 	}
 	frag, err := importer.ImportFor(imp, in.input, source, host)
 	if code, ok := hostErrorCode(err); ok {
@@ -555,9 +560,12 @@ func hostErrorCode(err error) (string, bool) {
 // importRequest is what a POST to /imports carries besides its query.
 type importRequest struct {
 	input []byte
-	// format, source, host and network are the form fields of that name,
-	// empty when the body is no form or the form leaves them out.
-	format, source, host, network string
+	// format, source, host, network and name are the form fields of that
+	// name, empty when the body is no form or the form leaves them out.
+	format, source, host, network, name string
+	// fileName is the name of the uploaded file, empty unless the input
+	// came as a multipart file part.
+	fileName string
 }
 
 // readImportRequest reads body by its media type: a multipart or URL-encoded
@@ -605,7 +613,7 @@ func readURLEncoded(body io.Reader) (importRequest, error) {
 	if form.Has("file") || !form.Has("text") {
 		return importRequest{}, errFileAndText
 	}
-	return importRequest{input: []byte(form.Get("text")), format: form.Get("format"), source: form.Get("source"), host: form.Get("host"), network: form.Get("network")}, nil
+	return importRequest{input: []byte(form.Get("text")), format: form.Get("format"), source: form.Get("source"), host: form.Get("host"), network: form.Get("network"), name: form.Get("name")}, nil
 }
 
 // readMultipart streams the parts of body one after the other, so that no
@@ -627,7 +635,7 @@ func readMultipart(body io.Reader, boundary string) (importRequest, error) {
 		}
 		name := p.FormName()
 		switch name {
-		case "file", "text", "format", "source", "host", "network":
+		case "file", "text", "format", "source", "host", "network", "name":
 		default:
 			continue
 		}
@@ -650,6 +658,8 @@ func readMultipart(body io.Reader, boundary string) (importRequest, error) {
 			in.host = string(v)
 		case "network":
 			in.network = string(v)
+		case "name":
+			in.name = string(v)
 		}
 	}
 	if !seenInput {
