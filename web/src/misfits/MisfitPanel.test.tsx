@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Misfit } from "../api";
 import { verifies } from "../test/req";
@@ -53,15 +59,24 @@ const types = {
 	linkTypes: [{ name: "lab-fibre", kind: "link", layer: "physical" }],
 };
 
-function fakeServer(lists: Misfit[][]) {
+// fakeServer answers like a server whose types are reloaded right after the
+// first read of the list, so that later polls find the misfits; the list
+// depends only on what has happened, never on how often it was read.
+function fakeServer() {
 	const puts: { url: string; body: string }[] = [];
-	let reads = 0;
+	let reloaded = false;
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string, init?: RequestInit) => {
 			const method = init?.method ?? "GET";
 			if (method === "GET" && url === "/api/v1/misfits") {
-				return json({ misfits: lists[Math.min(reads++, lists.length - 1)] });
+				const misfits = !reloaded
+					? []
+					: puts.length === 0
+						? [vm, box, cable]
+						: [box, cable];
+				reloaded = true;
+				return json({ misfits });
 			}
 			if (method === "GET" && url === "/api/v1/types") return json(types);
 			if (method === "PUT" && url === "/api/v1/nodes/box1/type") {
@@ -88,12 +103,7 @@ function fakeServer(lists: Misfit[][]) {
 
 test("elements that no longer fit their types are listed and can be given another type", async (ctx) => {
 	verifies(ctx, "NETMAP-R134");
-	const puts = fakeServer([
-		[],
-		[vm, box, cable],
-		[vm, box, cable],
-		[box, cable],
-	]);
+	const puts = fakeServer();
 	const onChanged = vi.fn();
 	const { container } = render(
 		<MisfitPanel pollMs={20} onChanged={onChanged} />,
@@ -152,12 +162,14 @@ test("elements that no longer fit their types are listed and can be given anothe
 	expect(
 		await screen.findByText("2 elements do not fit their types"),
 	).toBeInTheDocument();
-	expect(puts).toEqual([
-		{
-			url: "/api/v1/nodes/vm1/type",
-			body: JSON.stringify({ type: "lab-instance" }),
-		},
-	]);
-	expect(onChanged).toHaveBeenCalledOnce();
+	await waitFor(() =>
+		expect(puts).toEqual([
+			{
+				url: "/api/v1/nodes/vm1/type",
+				body: JSON.stringify({ type: "lab-instance" }),
+			},
+		]),
+	);
+	await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
 	expect(screen.queryByText("no node type lab-vm is defined")).toBeNull();
 });
