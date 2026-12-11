@@ -162,6 +162,149 @@
         }
       }
     },
+    "/locations": {
+      "get": {
+        "operationId": "getLocations",
+        "summary": "All locations: regions, sites, buildings, rooms and racks.",
+        "description": "Nodes name the location they are placed in with their property location. A location contains the locations below it, so a node in a rack is also in the rack's room, building, site and region.",
+        "responses": {
+          "200": {
+            "description": "Every location, sorted by ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Locations"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/changes": {
+      "get": {
+        "operationId": "getChanges",
+        "summary": "Every change made to the graph between two points in time.",
+        "description": "Lists every node, link, rides-over relation, location, placement and attribute value added or changed after from and at or before to, so that applying them to the graph as of from gives the graph as of to. A value set several times is listed each time. A node or link added with values is listed first, followed by one added value for each of them. Changes are ordered by time and, at the same time, by the order they were made. The graph cannot remove anything yet, so no change has kind removed.",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "Start of the interval, RFC 3339, such as 2026-12-01T09:00:00Z. Changes made exactly at this time are not listed.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "End of the interval, RFC 3339. Changes made exactly at this time are listed. Must not be before from.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The changes in the interval, oldest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "from or to is missing or no RFC 3339 time, or from is after to.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/drift": {
+      "get": {
+        "operationId": "getDrift",
+        "summary": "Attributes whose intended and observed values differ, optionally narrowed to some elements, layers or attributes.",
+        "description": "Lists every attribute of a node or link that has both an intended and an observed value that do not denote the same value of the attribute's value type, ordered by element id and then attribute name. Each of the parameters element, layer and attr may be given several times. Several values of one parameter widen the list (OR); different parameters narrow it (AND): layer=l2&layer=l3&attr=mtu lists MTU drift of elements on l2 or l3. Without parameters all drift is listed. An element id or attribute name the graph does not hold matches nothing.",
+        "parameters": [
+          {
+            "name": "element",
+            "in": "query",
+            "required": false,
+            "description": "Id of a node or link whose drift is listed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "layer",
+            "in": "query",
+            "required": false,
+            "description": "Layer of the nodes and links whose drift is listed.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Layer"
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "attr",
+            "in": "query",
+            "required": false,
+            "description": "Name of an attribute whose drift is listed, such as mtu.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": "form",
+            "explode": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The drift the parameters keep.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriftReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A layer is not one of the known layers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/imports": {
       "post": {
         "operationId": "postImport",
@@ -433,6 +576,65 @@
           }
         }
       }
+    },
+    "/positions": {
+      "get": {
+        "operationId": "getPositions",
+        "summary": "Where the map places nodes the user has moved.",
+        "description": "Returns every stored node position. A position may name a node the graph does not hold (any more): positions are kept so that a node coming back with a later import returns to where the user put it. Nodes without a position are laid out by the web interface. Positions are held in memory and start empty when the program starts.",
+        "responses": {
+          "200": {
+            "description": "The stored positions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Positions"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putPositions",
+        "summary": "Store node positions.",
+        "description": "Stores the position of every node the body names, replacing its earlier position; positions of other nodes stay. Node IDs are not checked against the graph. Each position needs finite x and y. A body with any invalid entry stores nothing. The body may hold at most 8 MiB (8388608 bytes).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Positions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Stored."
+          },
+          "400": {
+            "description": "The body is not a positions document, or an entry lacks a node ID, x or y.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 8 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -688,6 +890,10 @@
               "type": "string"
             },
             "description": "IDs of the elements this one rides over, sorted."
+          },
+          "location": {
+            "type": "string",
+            "description": "ID of the location the node is placed in; absent when it is placed nowhere. See GET /locations."
           }
         },
         "required": [
@@ -743,6 +949,53 @@
           "a",
           "b"
         ]
+      },
+      "Locations": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "locations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Location"
+            }
+          }
+        },
+        "required": [
+          "locations"
+        ]
+      },
+      "Location": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A place where nodes stand, in the hierarchy region > site > building > room > rack. Locations have their own namespace: a location may carry the same ID as a node or link.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "$ref": "#/components/schemas/Level"
+          },
+          "parent": {
+            "type": "string",
+            "description": "ID of the location one level above; absent for a region."
+          }
+        },
+        "required": [
+          "id",
+          "level"
+        ]
+      },
+      "Level": {
+        "type": "string",
+        "enum": [
+          "region",
+          "site",
+          "building",
+          "room",
+          "rack"
+        ],
+        "description": "Rank of a location, outermost first."
       },
       "AttrValue": {
         "type": "object",
@@ -939,6 +1192,186 @@
           "action",
           "upper",
           "lower"
+        ]
+      },
+      "Changes": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            }
+          }
+        },
+        "required": [
+          "changes"
+        ]
+      },
+      "Change": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "One recorded change. Properties that do not apply to the subject are absent.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "added",
+              "changed",
+              "removed"
+            ],
+            "description": "What happened to the subject. A value or placement that replaces an earlier one is changed."
+          },
+          "subject": {
+            "type": "string",
+            "enum": [
+              "node",
+              "link",
+              "rides-over",
+              "value",
+              "location",
+              "placement"
+            ],
+            "description": "What changed. A placement puts a node into a location or moves it to another."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the graph recorded the change."
+          },
+          "source": {
+            "type": "string",
+            "description": "Importer, collector or person that made the change. For a value its source; for a node or link the source its initial values share, empty when they have none or differ; empty for rides-over relations, locations and placements, which record no source."
+          },
+          "id": {
+            "type": "string",
+            "description": "The node or link for a node, link or value; the upper element for rides-over; the location for a location; the node for a placement."
+          },
+          "lower": {
+            "type": "string",
+            "description": "For rides-over: the element id rides over."
+          },
+          "name": {
+            "type": "string",
+            "description": "For a value: the attribute name."
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "old": {
+            "type": "string",
+            "description": "The value, or for a placement the location, before the change. Absent when the subject was added."
+          },
+          "new": {
+            "type": "string",
+            "description": "The value, or for a placement the location, after the change."
+          }
+        },
+        "required": [
+          "kind",
+          "subject",
+          "at",
+          "source",
+          "id"
+        ]
+      },
+      "DriftReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "drift": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Drift"
+            }
+          }
+        },
+        "required": [
+          "drift"
+        ]
+      },
+      "Drift": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "An attribute whose intended value differs from its observed value.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The node or link."
+          },
+          "name": {
+            "type": "string",
+            "description": "The attribute name."
+          },
+          "intended": {
+            "$ref": "#/components/schemas/DatedValue"
+          },
+          "observed": {
+            "$ref": "#/components/schemas/DatedValue"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "intended",
+          "observed"
+        ]
+      },
+      "DatedValue": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "description": "Importer, collector or person that supplied the value, such as importer:netplan."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the graph stored the value."
+          }
+        },
+        "required": [
+          "value",
+          "source",
+          "at"
+        ]
+      },
+      "Positions": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "positions": {
+            "type": "object",
+            "description": "Positions by node ID.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Position"
+            }
+          }
+        },
+        "required": [
+          "positions"
+        ]
+      },
+      "Position": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Where a node sits on the map, in the map's coordinates: x grows to the right, y downwards.",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
         ]
       }
     }

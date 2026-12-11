@@ -8,37 +8,70 @@ import {
   useNodesState,
   type Edge,
   type NodeTypes,
+  type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { fetchGraph, type Graph, type Layer } from '../api';
+import { fetchGraph, type Graph, type Layer, type Location } from '../api';
+import { collapse, collapsedVisible } from './collapse';
 import { ElementNode, layerFill } from './ElementNode';
 import { LAYERS, showNode, visibleElements } from './filter';
 import { layout, type ElementNode as ElementNodeType } from './layout';
 import { OVERVIEW_MIN_NODES, OverviewCanvas, type Pick } from './OverviewCanvas';
+import { fetchPositions, placeStored, savePositions } from './positions';
+import { useCollapsedSites } from './useCollapsedSites';
 import { useUnderlayHighlight } from './useUnderlayHighlight';
 
 const nodeTypes: NodeTypes = { element: ElementNode };
 const allLayers: ReadonlySet<Layer> = new Set(LAYERS);
 const noGraph: Graph = { nodes: [], links: [] };
+const noLocations: readonly Location[] = [];
+const noSites: ReadonlySet<string> = new Set();
+
+export interface TopologyMapProps {
+  layers?: ReadonlySet<Layer>;
+  locations?: readonly Location[];
+  collapsedSites?: ReadonlySet<string>;
+  onExpandSite?: (siteId: string) => void;
+}
+
+const keepPositions: OnNodeDrag<ElementNodeType> = (_event, _node, dragged) => {
+  savePositions(dragged.filter((n) => n.data.site === undefined)).catch((err: unknown) => console.error('The new node positions could not be stored:', err));
+};
 
 /**
  * The map of the network: every node and link of the graph, laid out once
- * when it loads. Users pan, zoom and drag nodes; the new positions live only
- * in this view. Nodes and links off the given layers are hidden, not removed,
- * so the others keep their place; a node off the layers that ends a shown link
- * is drawn muted. Selecting a node or link highlights what it
- * rides over. A large graph zoomed out is drawn on a canvas, where nodes keep
- * their place but are neither labelled nor draggable.
+ * when it loads. Users pan, zoom and drag nodes; a dragged node's position is
+ * stored on the server and wins over the layout whenever the map loads again.
+ * Nodes and links off the given layers are hidden, not removed, so the others
+ * keep their place; a node off the layers that ends a shown link is drawn
+ * muted. Each site in collapsedSites shows as one node, placed where its
+ * members stand and never stored; double-clicking it asks onExpandSite to
+ * expand it. Selecting a node or link highlights what it rides over. A
+ * large graph zoomed out is drawn on a canvas, where nodes keep their place
+ * but are neither labelled nor draggable.
  */
-export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer> }) {
+export function TopologyMap({
+  layers = allLayers,
+  locations = noLocations,
+  collapsedSites = noSites,
+  onExpandSite,
+}: TopologyMapProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState<ElementNodeType>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | Error>('loading');
   const [graph, setGraph] = useState<Graph>();
-  const visible = useMemo(() => visibleElements(graph ?? noGraph, layers), [graph, layers]);
+  const view = useMemo(() => collapse(graph ?? noGraph, locations, collapsedSites), [graph, locations, collapsedSites]);
+  const sited = useCollapsedSites(view, edges, setNodes, onExpandSite);
+  const visible = useMemo(
+    () => collapsedVisible(visibleElements(graph ?? noGraph, layers), view),
+    [graph, layers, view],
+  );
   const layeredNodes = useMemo(() => nodes.map((n) => showNode(n, visible)), [nodes, visible]);
-  const layeredEdges = useMemo(() => edges.map((e) => ({ ...e, hidden: !visible.links.has(e.id) })), [edges, visible]);
-  const shown = useUnderlayHighlight(graph, layeredNodes, layeredEdges);
+  const layeredEdges = useMemo(
+    () => sited.edges.map((e) => ({ ...e, hidden: !visible.links.has(e.id) })),
+    [sited.edges, visible],
+  );
+  const shown = useUnderlayHighlight(graph && view, layeredNodes, layeredEdges);
   const large = nodes.length > OVERVIEW_MIN_NODES;
   const [zoomedOut, setZoomedOut] = useState(true);
   const overview = large && zoomedOut;
@@ -58,10 +91,11 @@ export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer
 
   useEffect(() => {
     const ctl = new AbortController();
-    fetchGraph(ctl.signal)
-      .then((g) => {
+    Promise.all([fetchGraph(ctl.signal), fetchPositions(ctl.signal)])
+      .then(async ([g, stored]) => {
         setGraph(g);
-        return layout(g);
+        const laid = await layout(g);
+        return { ...laid, nodes: placeStored(laid.nodes, stored) };
       })
       .then((g) => {
         setNodes(g.nodes);
@@ -93,7 +127,9 @@ export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer
       nodeTypes={nodeTypes}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
+      onNodeDragStop={keepPositions}
       onNodeClick={shown.select}
+      onNodeDoubleClick={sited.onNodeDoubleClick}
       onEdgeClick={shown.select}
       onPaneClick={paneClick}
       nodesDraggable

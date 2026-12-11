@@ -1,7 +1,8 @@
-// Package api serves netmap's HTTP API under Prefix: the graph, the types
-// it accepts, the importers, and imports that wait in a preview until a
-// person confirms or discards them. The embedded OpenAPI document, served
-// at Prefix+"/openapi.json", describes every route.
+// Package api serves netmap's HTTP API under Prefix: the graph, its
+// locations, the changes made to it and its drift, the types it accepts, the
+// importers, imports that wait in a preview until a person confirms or
+// discards them, and where the map places each node. The embedded OpenAPI
+// document, served at Prefix+"/openapi.json", describes every route.
 //
 // The API has no authentication; whoever reaches the listen address can
 // read and change the graph.
@@ -57,14 +58,19 @@ var routes = []route{
 	{http.MethodGet, "/graph", (*Server).getGraph},
 	{http.MethodGet, "/nodes/{id}", (*Server).getNode},
 	{http.MethodGet, "/links/{id}", (*Server).getLink},
+	{http.MethodGet, "/locations", (*Server).getLocations},
+	{http.MethodGet, "/changes", (*Server).getChanges},
+	{http.MethodGet, "/drift", (*Server).getDrift},
 	{http.MethodPost, "/imports", (*Server).postImport},
 	{http.MethodGet, "/imports/{id}", (*Server).getImport},
 	{http.MethodPost, "/imports/{id}/confirm", (*Server).confirmImport},
 	{http.MethodDelete, "/imports/{id}", (*Server).discardImport},
+	{http.MethodGet, "/positions", (*Server).getPositions},
+	{http.MethodPut, "/positions", (*Server).putPositions},
 }
 
-// Server is the API's http.Handler. It holds the graph in memory; the
-// graph starts empty. It is safe for concurrent use.
+// Server is the API's http.Handler. It holds the graph and the map's node
+// positions in memory; both start empty. It is safe for concurrent use.
 type Server struct {
 	// mu guards g: the graph is not safe for concurrent use, so readers
 	// hold mu for reading and confirming an import holds it for writing.
@@ -78,6 +84,8 @@ type Server struct {
 	// which merge.Staged does not record.
 	formatsMu sync.Mutex
 	formats   map[string]string
+
+	positions positions
 
 	mux *http.ServeMux
 }
@@ -204,6 +212,9 @@ type nodeJSON struct {
 	Attrs []attrJSON  `json:"attrs"`
 	// RidesOver lists the elements this one rides over.
 	RidesOver []graph.ID `json:"ridesOver"`
+	// Location is the location the node is placed in, empty when it is
+	// placed nowhere. Links are never placed.
+	Location graph.ID `json:"location,omitempty"`
 }
 
 type linkJSON struct {
@@ -272,11 +283,34 @@ func (s *Server) node(n graph.Node) nodeJSON {
 		out.Attrs = append(out.Attrs, attrJSON{a.Name, a.State, a.Value.Value, a.Source, a.At})
 	}
 	out.RidesOver = append(out.RidesOver, s.g.RidesOver(n.ID)...)
+	if loc, ok := s.g.LocationOf(n.ID); ok {
+		out.Location = loc.ID
+	}
 	return out
 }
 
 func (s *Server) link(l graph.Link) linkJSON {
 	return linkJSON{nodeJSON: s.node(graph.Node{ID: l.ID, Type: l.Type, Layer: l.Layer}), A: l.A, B: l.B}
+}
+
+type locationsJSON struct {
+	Locations []locationJSON `json:"locations"`
+}
+
+type locationJSON struct {
+	ID     graph.ID    `json:"id"`
+	Level  graph.Level `json:"level"`
+	Parent graph.ID    `json:"parent,omitempty"`
+}
+
+func (s *Server) getLocations(w http.ResponseWriter, _ *http.Request) {
+	out := locationsJSON{Locations: []locationJSON{}}
+	s.mu.RLock()
+	for _, l := range s.g.Locations() {
+		out.Locations = append(out.Locations, locationJSON{l.ID, l.Level, l.Parent})
+	}
+	s.mu.RUnlock()
+	writeJSON(w, http.StatusOK, out)
 }
 
 type importJSON struct {

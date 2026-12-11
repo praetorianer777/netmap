@@ -6,7 +6,8 @@ const FADED_OPACITY = 0.15;
 
 /**
  * Tracks the selected node or link and fades every node and edge it does not
- * ride over. Pass the returned nodes and edges to React Flow in place of the
+ * ride over; nothing fades while the selection is not in graph, such as a
+ * node inside a site collapsed after it was selected. Pass the returned nodes and edges to React Flow in place of the
  * originals, select on node and edge clicks, and clear on pane clicks.
  */
 export function useUnderlayHighlight<N extends Node, E extends Edge>(
@@ -17,7 +18,7 @@ export function useUnderlayHighlight<N extends Node, E extends Edge>(
   const [selected, setSelected] = useState<string>();
 
   const lit = useMemo(
-    () => (graph && selected !== undefined ? underlay(graph, selected) : undefined),
+    () => (graph && selected !== undefined && has(graph, selected) ? underlay(graph, selected) : undefined),
     [graph, selected],
   );
 
@@ -28,6 +29,10 @@ export function useUnderlayHighlight<N extends Node, E extends Edge>(
   const clear = useCallback(() => setSelected(undefined), []);
 
   return { nodes: shownNodes, edges: shownEdges, select, clear };
+}
+
+function has(graph: RidesOverGraph, id: string): boolean {
+  return graph.nodes.some((n) => n.id === id) || graph.links.some((l) => l.id === id);
 }
 
 function fade<T extends Node | Edge>(el: T, faded: boolean): T {

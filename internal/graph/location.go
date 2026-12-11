@@ -84,7 +84,7 @@ func (g *Graph) AddLocation(loc Location) error {
 				loc.ID, ErrInvalidParent, loc.Level, levels[i-1], parent.Level, parent.ID)
 		}
 	}
-	g.commit(change{kind: locationAdded, at: g.now(), location: loc})
+	g.commit(change{kind: locationAdded, at: g.changeTime(), location: loc})
 	return nil
 }
 
@@ -103,7 +103,7 @@ func (g *Graph) Place(id, loc ID) error {
 	if g.placed[id] == loc {
 		return nil
 	}
-	g.commit(change{kind: nodePlaced, at: g.now(), id: id, place: loc})
+	g.commit(change{kind: nodePlaced, at: g.changeTime(), id: id, place: loc})
 	return nil
 }
 

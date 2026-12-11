@@ -1,4 +1,4 @@
-/** Shapes of GET /api/v1/graph, as described in internal/api/openapi.json. */
+/** Shapes of GET /api/v1/graph and /api/v1/locations, as described in internal/api/openapi.json. */
 
 export type Layer = 'optical' | 'physical' | 'l2' | 'l3' | 'overlay' | 'cloud';
 
@@ -18,6 +18,8 @@ export interface GraphNode {
   layer: Layer;
   attrs: AttrValue[];
   ridesOver: string[];
+  /** ID of the location the node is placed in; absent when it is placed nowhere. */
+  location?: string;
 }
 
 export interface GraphLink extends GraphNode {
@@ -36,6 +38,23 @@ export async function fetchGraph(signal?: AbortSignal): Promise<Graph> {
     throw new Error(`GET /api/v1/graph: ${res.status} ${res.statusText}`);
   }
   return (await res.json()) as Graph;
+}
+
+export type Level = 'region' | 'site' | 'building' | 'room' | 'rack';
+
+export interface Location {
+  id: string;
+  level: Level;
+  /** ID of the location one level above; absent for a region. */
+  parent?: string;
+}
+
+export async function fetchLocations(signal?: AbortSignal): Promise<Location[]> {
+  const res = await fetch('/api/v1/locations', { signal, headers: { Accept: 'application/json' } });
+  if (!res.ok) {
+    throw new Error(`GET /api/v1/locations: ${res.status} ${res.statusText}`);
+  }
+  return ((await res.json()) as { locations: Location[] }).locations;
 }
 
 /**
