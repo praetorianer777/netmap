@@ -324,6 +324,233 @@
             "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
+      },
+      "delete": {
+        "operationId": "removeNode",
+        "summary": "Remove a node.",
+        "description": "Removes the node together with its values and its location. netmap refuses the removal while links end at it, it rides over another element or another element rides over it, and names those links and relations. The removal is recorded in the graph's history with the signed-in user, or user:local when signing in is off, as its source; graphs and changes for earlier times still show what was removed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Node ID. Graph IDs may contain a slash, which must be sent percent-encoded as %2F.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No node has this ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Other links or rides-over relations depend on the element, so nothing was removed. The answer names them; remove them first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InUse"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "description": "The node was removed but the change could not be saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nodes/{id}/rides-over/{lower}": {
+      "delete": {
+        "operationId": "removeNodeRidesOver",
+        "summary": "Remove the relation that a node rides over another element.",
+        "description": "Removes the rides-over relation in which the node is the upper element and lower the element it rides over. Both elements stay. The removal is recorded in the graph's history with the signed-in user, or user:local when signing in is off, as its source; graphs and changes for earlier times still show what was removed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Node ID. Graph IDs may contain a slash, which must be sent percent-encoded as %2F.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lower",
+            "in": "path",
+            "required": true,
+            "description": "ID of the element the node rides over, percent-encoded like the node ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The node, without the relation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Node"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No node has this ID, or it does not ride over lower.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "description": "The relation was removed but the change could not be saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nodes/{id}/attrs/{state}/{name}": {
+      "delete": {
+        "operationId": "removeNodeValue",
+        "summary": "Remove an attribute value of a node.",
+        "description": "Removes the intended or observed value of one attribute of the node; the value in the other state stays. netmap refuses to remove the last value of an attribute the node's type requires. The removal is recorded in the graph's history with the signed-in user, or user:local when signing in is off, as its source; graphs and changes for earlier times still show what was removed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Node ID. Graph IDs may contain a slash, which must be sent percent-encoded as %2F.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "path",
+            "required": true,
+            "description": "Which value to remove.",
+            "schema": {
+              "$ref": "#/components/schemas/State"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "Attribute name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The node, without the value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Node"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No node has this ID, or it holds no such value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "422": {
+            "description": "The value is the last one of an attribute the type requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The value was removed but the change could not be saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/nodes/{id}/location": {
@@ -550,6 +777,233 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeLink",
+        "summary": "Remove a link.",
+        "description": "Removes the link together with its values. netmap refuses the removal while it rides over another element or another element rides over it, and names those links and relations. The removal is recorded in the graph's history with the signed-in user, or user:local when signing in is off, as its source; graphs and changes for earlier times still show what was removed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Link ID. Graph IDs may contain a slash, which must be sent percent-encoded as %2F.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No link has this ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Other links or rides-over relations depend on the element, so nothing was removed. The answer names them; remove them first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InUse"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "description": "The link was removed but the change could not be saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/links/{id}/rides-over/{lower}": {
+      "delete": {
+        "operationId": "removeLinkRidesOver",
+        "summary": "Remove the relation that a link rides over another element.",
+        "description": "Removes the rides-over relation in which the link is the upper element and lower the element it rides over. Both elements stay. The removal is recorded in the graph's history with the signed-in user, or user:local when signing in is off, as its source; graphs and changes for earlier times still show what was removed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Link ID. Graph IDs may contain a slash, which must be sent percent-encoded as %2F.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lower",
+            "in": "path",
+            "required": true,
+            "description": "ID of the element the link rides over, percent-encoded like the link ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The link, without the relation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No link has this ID, or it does not ride over lower.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "description": "The relation was removed but the change could not be saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/links/{id}/attrs/{state}/{name}": {
+      "delete": {
+        "operationId": "removeLinkValue",
+        "summary": "Remove an attribute value of a link.",
+        "description": "Removes the intended or observed value of one attribute of the link; the value in the other state stays. netmap refuses to remove the last value of an attribute the link's type requires. The removal is recorded in the graph's history with the signed-in user, or user:local when signing in is off, as its source; graphs and changes for earlier times still show what was removed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Link ID. Graph IDs may contain a slash, which must be sent percent-encoded as %2F.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "path",
+            "required": true,
+            "description": "Which value to remove.",
+            "schema": {
+              "$ref": "#/components/schemas/State"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "Attribute name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The link, without the value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in is required and the request carries no valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No link has this ID, or it holds no such value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "422": {
+            "description": "The value is the last one of an attribute the type requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The value was removed but the change could not be saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1693,13 +2147,73 @@
               "host_needed",
               "host_mismatch",
               "host_not_taken",
-              "preview_outdated"
+              "preview_outdated",
+              "in_use"
             ],
             "description": "Names the error for a program to act on. Absent for most errors."
           }
         },
         "required": [
           "error"
+        ]
+      },
+      "InUse": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A removal refused because other links or relations depend on the element.",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "What went wrong, for a person to read; it names the dependents."
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "in_use"
+            ]
+          },
+          "dependents": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "links": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "IDs of the links that end at the node, sorted."
+              },
+              "ridesOver": {
+                "type": "array",
+                "description": "Rides-over relations the element takes part in, as upper and lower element, sorted.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "upper": {
+                      "type": "string"
+                    },
+                    "lower": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "upper",
+                    "lower"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "links",
+              "ridesOver"
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "dependents"
         ]
       },
       "Ambiguous": {

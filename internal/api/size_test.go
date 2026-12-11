@@ -55,6 +55,9 @@ func TestOversizedRequestIsRefused(t *testing.T) {
 		if strings.HasPrefix(rt.path, "/imports/") {
 			path = strings.Replace(rt.path, "{id}", imp.ID, 1)
 		}
+		for _, wildcard := range []string{"{lower}", "{state}", "{name}"} {
+			path = strings.ReplaceAll(path, wildcard, "x")
+		}
 		if rt.path == "/imports" {
 			path += "?format=netplan&source=netplan:web02&host=web02"
 		}

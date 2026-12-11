@@ -39,8 +39,8 @@ type Change struct {
 	At      time.Time
 	// Source names the importer, collector or person that made the change:
 	// the source the node, link, rides-over relation, location, placement,
-	// type or value was added or changed with. It is UnknownSource for those
-	// added before netmap recorded their source, and empty for removals.
+	// type or value was added, changed or removed with. It is UnknownSource
+	// for changes made before netmap recorded their source.
 	Source string
 	// ID is the node or link for a node, link, value or type, the upper element
 	// for rides-over, the location for a location, and the node for a
@@ -66,8 +66,8 @@ type Change struct {
 // change. A removed node or link is listed first, followed by one removed
 // value for each value it held, ordered like added ones, and for a node by
 // its removed placement. A node or link given another type is listed as a
-// changed type. Removals record no source, so Source is empty for
-// them. The result is ordered by time and, within the same time, by the
+// changed type. The values and placement removed with a node or link
+// carry the source of its removal. The result is ordered by time and, within the same time, by the
 // order the changes were made. It is empty when from is not before to.
 func (g *Graph) Changes(from, to time.Time) []Change {
 	var out []Change
@@ -131,10 +131,10 @@ func (g *Graph) Changes(from, to time.Time) []Change {
 				subject = SubjectLink
 			}
 			if in {
-				out = append(out, Change{Kind: Removed, Subject: subject, At: c.at, ID: c.id})
-				out = append(out, removedValues(c.id, c.at, values[c.id])...)
+				out = append(out, Change{Kind: Removed, Subject: subject, At: c.at, Source: c.source, ID: c.id})
+				out = append(out, removedValues(c.id, c.at, c.source, values[c.id])...)
 				if loc, ok := placed[c.id]; ok {
-					out = append(out, Change{Kind: Removed, Subject: SubjectPlacement, At: c.at, ID: c.id, Old: string(loc)})
+					out = append(out, Change{Kind: Removed, Subject: SubjectPlacement, At: c.at, Source: c.source, ID: c.id, Old: string(loc)})
 				}
 			}
 			delete(values, c.id)
@@ -148,13 +148,13 @@ func (g *Graph) Changes(from, to time.Time) []Change {
 			typeOf[c.id] = c.typeName
 		case rideRemoved:
 			if in {
-				out = append(out, Change{Kind: Removed, Subject: SubjectRidesOver, At: c.at, ID: c.upper, Lower: c.lower})
+				out = append(out, Change{Kind: Removed, Subject: SubjectRidesOver, At: c.at, Source: c.source, ID: c.upper, Lower: c.lower})
 			}
 		case attrRemoved:
 			old := values[c.id][c.key]
 			delete(values[c.id], c.key)
 			if in {
-				out = append(out, Change{Kind: Removed, Subject: SubjectValue, At: c.at, ID: c.id,
+				out = append(out, Change{Kind: Removed, Subject: SubjectValue, At: c.at, Source: c.source, ID: c.id,
 					Name: c.key.name, State: c.key.state, Old: old.Value})
 			}
 		}
@@ -173,10 +173,10 @@ func initialValues(id ID, at time.Time, attrs map[attrKey]Value) []Change {
 	return out
 }
 
-func removedValues(id ID, at time.Time, attrs map[attrKey]Value) []Change {
+func removedValues(id ID, at time.Time, source string, attrs map[attrKey]Value) []Change {
 	out := make([]Change, 0, len(attrs))
 	for k, v := range attrs {
-		out = append(out, Change{Kind: Removed, Subject: SubjectValue, At: at, ID: id,
+		out = append(out, Change{Kind: Removed, Subject: SubjectValue, At: at, Source: source, ID: id,
 			Name: k.name, State: k.state, Old: v.Value})
 	}
 	sortValueChanges(out)

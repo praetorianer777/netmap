@@ -68,7 +68,13 @@ var routes = []route{
 	{http.MethodGet, "/importers", (*Server).getImporters},
 	{http.MethodGet, "/graph", (*Server).getGraph},
 	{http.MethodGet, "/nodes/{id}", (*Server).getNode},
+	{http.MethodDelete, "/nodes/{id}", (*Server).deleteNode},
+	{http.MethodDelete, "/nodes/{id}/rides-over/{lower}", (*Server).deleteNodeRidesOver},
+	{http.MethodDelete, "/nodes/{id}/attrs/{state}/{name}", (*Server).deleteNodeAttr},
 	{http.MethodGet, "/links/{id}", (*Server).getLink},
+	{http.MethodDelete, "/links/{id}", (*Server).deleteLink},
+	{http.MethodDelete, "/links/{id}/rides-over/{lower}", (*Server).deleteLinkRidesOver},
+	{http.MethodDelete, "/links/{id}/attrs/{state}/{name}", (*Server).deleteLinkAttr},
 	{http.MethodGet, "/locations", (*Server).getLocations},
 	{http.MethodPost, "/locations", (*Server).postLocation},
 	{http.MethodPut, "/nodes/{id}/location", (*Server).putNodeLocation},
@@ -134,9 +140,9 @@ func New(live *types.Live, importers *importer.Registry) *Server {
 
 // NewForGraph returns a Server over g, which must accept the types live
 // holds and must not be used elsewhere while the Server serves. After each
-// confirmed import, created location and placed node it calls save, unless
-// save is nil, and answers 500 when save fails: the change is then applied
-// but not saved.
+// confirmed import, created location, placed node, changed type and
+// removal it calls save, unless save is nil, and answers 500 when save
+// fails: the change is then applied but not saved.
 func NewForGraph(g *graph.Graph, live *types.Live, importers *importer.Registry, save func() error) *Server {
 	s := &Server{
 		g:         g,
