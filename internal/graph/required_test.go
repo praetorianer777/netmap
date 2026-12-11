@@ -97,7 +97,7 @@ func TestRequiredAttributeMissing(t *testing.T) {
 			return g.AddNode(router, intended("hostname", "x"), intended("asn", "AS65000"))
 		}, graph.ErrInvalidValue},
 		{"node with one invalid value among valid ones", func(g *graph.Graph) error {
-			return g.AddNode(router, intended("hostname", "x"), intended("asn", "1"), observed("vendor", "acme"), observed("asn", "one"))
+			return g.AddNode(router, intended("hostname", "x"), observed("asn", "1"), observed("vendor", "acme"), intended("asn", "one"))
 		}, graph.ErrInvalidValue},
 		{"link with an invalid value", func(g *graph.Graph) error {
 			return g.AddLink(cable, intended("label", "c-1"), intended("length-m", "3.5"))

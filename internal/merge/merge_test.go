@@ -241,9 +241,12 @@ func TestComputeRejects(t *testing.T) {
 		{"undefined type", importer.Fragment{Nodes: []importer.NodeEntry{
 			node("x", "toaster", observed("serial", "S1")),
 		}}, graph.ErrUndefinedType},
+		{"layer other than the type's", importer.Fragment{Nodes: []importer.NodeEntry{
+			{Node: graph.Node{ID: "x", Type: "router", Layer: graph.Cloud}, Attrs: []graph.AttrValue{observed("serial", "S9")}},
+		}}, graph.ErrLayerMismatch},
 		{"invalid value", importer.Fragment{
 			Nodes: []importer.NodeEntry{node("a", "router", observed("serial", "S1"))},
-			Links: []importer.LinkEntry{cable("c", "a", "a", observed("label", "C-2"), observed("length-m", "long"))},
+			Links: []importer.LinkEntry{cable("c", "a", "a", observed("label", "C-2"), intended("length-m", "long"))},
 		}, graph.ErrInvalidValue},
 		{"link without identity", importer.Fragment{
 			Nodes: []importer.NodeEntry{node("a", "router", observed("serial", "S1"))},
