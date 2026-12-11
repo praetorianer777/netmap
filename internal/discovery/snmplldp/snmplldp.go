@@ -14,7 +14,7 @@
 // Devices are told apart by their LLDP chassis ID. A device's hostname is the
 // sysName it reports when it is polled, else the system name its neighbours
 // report, else its chassis ID. Its type follows its enabled capabilities with
-// the rule the lldpd importer uses (Draft NETMAP-R85): bridge makes a switch,
+// the rule the lldpd importer uses (NETMAP-R85): bridge makes a switch,
 // router alone a router, anything else a server. A polled device's own
 // lldpLocSysCapEnabled wins over what its neighbours report.
 //
