@@ -86,6 +86,7 @@ var routes = []route{
 	{http.MethodDelete, "/discoveries/{id}", (*Server).cancelDiscovery},
 	{http.MethodGet, "/positions", (*Server).getPositions},
 	{http.MethodPut, "/positions", (*Server).putPositions},
+	{http.MethodDelete, "/positions", (*Server).deletePositions},
 	{http.MethodGet, "/auto-apply", (*Server).getAutoApply},
 	{http.MethodPut, "/auto-apply", (*Server).putAutoApply},
 }
