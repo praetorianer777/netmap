@@ -41,18 +41,18 @@ func TestLocations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.g.Place("sw1", "rack-a"); err != nil {
+	if err := s.g.Place("sw1", "rack-a", "user:test"); err != nil {
 		t.Fatal(err)
 	}
 
 	var got locationsJSON
 	c.do(http.MethodGet, "/locations", "", http.StatusOK, &got)
 	want := []locationJSON{
-		{"eu", "", graph.Region, ""},
-		{"fra1", "", graph.Site, "eu"},
-		{"fra1-b1", "", graph.Building, "fra1"},
-		{"fra1-b1-r1", "", graph.Room, "fra1-b1"},
-		{"rack-a", "", graph.Rack, "fra1-b1-r1"},
+		{"eu", "", graph.Region, "", graph.UnknownSource},
+		{"fra1", "", graph.Site, "eu", graph.UnknownSource},
+		{"fra1-b1", "", graph.Building, "fra1", graph.UnknownSource},
+		{"fra1-b1-r1", "", graph.Room, "fra1-b1", graph.UnknownSource},
+		{"rack-a", "", graph.Rack, "fra1-b1-r1", graph.UnknownSource},
 	}
 	if !slices.Equal(got.Locations, want) {
 		t.Errorf("GET locations = %+v, want %+v", got.Locations, want)
@@ -95,10 +95,10 @@ func TestCreateLocationAndPlaceNode(t *testing.T) {
 	c.do(http.MethodPost, "/locations", `{"name":"Building 1","level":"building","parent":"frankfurt-1"}`, http.StatusCreated, &b1)
 	c.do(http.MethodPost, "/locations", `{"name":"Building 1","level":"building","parent":"frankfurt-1"}`, http.StatusCreated, &b1again)
 	wantCreated := []locationJSON{
-		{"europe", "Europe", graph.Region, ""},
-		{"frankfurt-1", "Frankfurt 1", graph.Site, "europe"},
-		{"building-1", "Building 1", graph.Building, "frankfurt-1"},
-		{"building-1-2", "Building 1", graph.Building, "frankfurt-1"},
+		{"europe", "Europe", graph.Region, "", LocalUser},
+		{"frankfurt-1", "Frankfurt 1", graph.Site, "europe", LocalUser},
+		{"building-1", "Building 1", graph.Building, "frankfurt-1", LocalUser},
+		{"building-1-2", "Building 1", graph.Building, "frankfurt-1", LocalUser},
 	}
 	if got := []locationJSON{eu, fra, b1, b1again}; !slices.Equal(got, wantCreated) {
 		t.Errorf("created locations = %+v, want %+v", got, wantCreated)
@@ -106,8 +106,8 @@ func TestCreateLocationAndPlaceNode(t *testing.T) {
 
 	var n nodeJSON
 	c.do(http.MethodPut, "/nodes/sw1/location", `{"location":"building-1"}`, http.StatusOK, &n)
-	if n.ID != "sw1" || n.Location != "building-1" {
-		t.Errorf("PUT nodes/sw1/location = %+v, want sw1 in building-1", n)
+	if n.ID != "sw1" || n.Location != "building-1" || n.LocationSource != LocalUser {
+		t.Errorf("PUT nodes/sw1/location = %+v, want sw1 in building-1, placed by %s", n, LocalUser)
 	}
 	c.do(http.MethodPut, "/nodes/sw1/location", `{"location":"building-1-2"}`, http.StatusOK, &n)
 	if saved != 6 {

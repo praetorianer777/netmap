@@ -125,6 +125,65 @@ test("asks for the host's name when the input names none and imports with it", a
 	expect(screen.queryByLabelText("Host name")).not.toBeInTheDocument();
 });
 
+test("names every tied importer and imports with the one the user chooses", async (ctx) => {
+	verifies(ctx, "NETMAP-R81");
+	const posts: FormData[] = [];
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+			const form = init?.body as FormData;
+			posts.push(form);
+			const format = form.get("format");
+			if (typeof format !== "string" || format === "") {
+				return new Response(
+					JSON.stringify({
+						error:
+							"several importers recognise the input equally well: alpha, beta",
+						code: "importer_needed",
+						candidates: ["alpha", "beta"],
+					}),
+					{ status: 409, headers: { "Content-Type": "application/json" } },
+				);
+			}
+			return new Response(
+				JSON.stringify({
+					id: "imp-1",
+					importer: format,
+					source: `importer:${format}`,
+					preview: twoHosts,
+				}),
+				{ status: 201, headers: { "Content-Type": "application/json" } },
+			);
+		}),
+	);
+	render(<ImportForm />);
+	fireEvent.change(screen.getByLabelText("Paste an input"), {
+		target: { value: "ambiguous" },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+	const group = await screen.findByRole("group", { name: "Importer" });
+	expect(screen.getByRole("alert")).toHaveTextContent("alpha, beta");
+	expect(
+		within(group)
+			.getAllByRole("radio")
+			.map((r) => (r as HTMLInputElement).value),
+	).toEqual(["alpha", "beta"]);
+	expect(posts[0]?.get("format")).toBeNull();
+
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+	expect(screen.getByRole("alert")).toHaveTextContent("Choose the importer");
+	expect(posts).toHaveLength(1);
+
+	fireEvent.click(within(group).getByLabelText("beta"));
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+	await screen.findByRole("region", { name: "Import preview" });
+	expect(posts).toHaveLength(2);
+	expect(posts[1]?.get("format")).toBe("beta");
+	expect(screen.getByText(/Read by beta/)).toBeInTheDocument();
+});
+
 test("shows other API errors without asking for a host", async () => {
 	const fetchMock = vi.fn(
 		async () =>
@@ -350,4 +409,34 @@ test("says so when an import would change nothing", async () => {
 	expect(
 		await screen.findByText("This import changes nothing in the map."),
 	).toBeInTheDocument();
+});
+
+test("sends the network the user names, and none when left blank", async (ctx) => {
+	verifies(ctx, "NETMAP-R137");
+	const server = fakeServer();
+	render(<ImportForm />);
+
+	fireEvent.change(screen.getByLabelText("Paste an input"), {
+		target: { value: netplan },
+	});
+	fireEvent.change(screen.getByLabelText("Network (optional)"), {
+		target: { value: " site-a " },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+	fireEvent.change(await screen.findByLabelText("Host name"), {
+		target: { value: "web01" },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+	await screen.findByRole("region", { name: "Import preview" });
+	expect(server.posts[1]?.get("network")).toBe("site-a");
+
+	fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+	await screen.findByRole("form", { name: "Import" });
+	expect(screen.getByLabelText("Network (optional)")).toHaveValue("");
+	fireEvent.change(screen.getByLabelText("Paste an input"), {
+		target: { value: netplan },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+	await waitFor(() => expect(server.posts).toHaveLength(3));
+	expect(server.posts[2]?.get("network")).toBeNull();
 });
