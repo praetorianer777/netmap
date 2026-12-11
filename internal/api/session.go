@@ -24,12 +24,8 @@ var publicRoutes = map[string]bool{
 const maxSignInBytes = 4 << 10
 
 // RequireSignIn makes every route but signing in answer 401 to a request
-// without a valid session of a, and refuses state-changing requests that
-// a browser sends from another origin. Call it before the Server serves.
-func (s *Server) RequireSignIn(a *auth.Auth) {
-	s.auth = a
-	s.handler = http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.guard))
-}
+// without a valid session of a. Call it before the Server serves.
+func (s *Server) RequireSignIn(a *auth.Auth) { s.auth = a }
 
 func (s *Server) guard(w http.ResponseWriter, r *http.Request) {
 	if _, pattern := s.mux.Handler(r); !publicRoutes[pattern] {

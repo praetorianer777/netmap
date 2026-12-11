@@ -37,7 +37,7 @@ func TestNodeLocation(t *testing.T) {
 		if got, want := Levels(), []Level{Region, Site, Building, Room, Rack}; !slices.Equal(got, want) {
 			t.Errorf("Levels() = %v, want %v", got, want)
 		}
-		if got, ok := g.Location("rack-a"); !ok || got != (Location{ID: "rack-a", Level: Rack, Parent: "fra1-b1-r1"}) {
+		if got, ok := g.Location("rack-a"); !ok || got != (Location{ID: "rack-a", Level: Rack, Parent: "fra1-b1-r1", Source: UnknownSource}) {
 			t.Errorf("Location(rack-a) = %+v, %v", got, ok)
 		}
 		if got, ok := g.Location("fra1"); !ok || got.Level != Site {
@@ -110,13 +110,13 @@ func TestNodeLocation(t *testing.T) {
 	})
 
 	t.Run("placing an unknown node or in an unknown location fails", func(t *testing.T) {
-		if err := g.Place("sw9", "rack-a"); !errors.Is(err, ErrUnknownNode) {
+		if err := g.Place("sw9", "rack-a", "user:test"); !errors.Is(err, ErrUnknownNode) {
 			t.Errorf("unknown node: got %v, want ErrUnknownNode", err)
 		}
-		if err := g.Place("sw2", "rack-z"); !errors.Is(err, ErrUnknownLocation) {
+		if err := g.Place("sw2", "rack-z", "user:test"); !errors.Is(err, ErrUnknownLocation) {
 			t.Errorf("unknown location: got %v, want ErrUnknownLocation", err)
 		}
-		if err := g.Place("sw2", "sw1"); !errors.Is(err, ErrUnknownLocation) {
+		if err := g.Place("sw2", "sw1", "user:test"); !errors.Is(err, ErrUnknownLocation) {
 			t.Errorf("node as location: got %v, want ErrUnknownLocation", err)
 		}
 		if got, ok := g.LocationOf("sw2"); !ok || got.ID != "rack-a" {
@@ -159,7 +159,7 @@ func mustAddLocation(t *testing.T, g *Graph, loc Location) {
 
 func mustPlace(t *testing.T, g *Graph, id, loc ID) {
 	t.Helper()
-	if err := g.Place(id, loc); err != nil {
+	if err := g.Place(id, loc, "user:test"); err != nil {
 		t.Fatal(err)
 	}
 }

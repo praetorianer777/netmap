@@ -31,6 +31,8 @@ type Staged struct {
 	// Source names where the import came from, such as "importer:netplan".
 	Source  string  `json:"source"`
 	Preview Preview `json:"preview"`
+	// Notes are the fragment's notes: what the importer could not take in.
+	Notes []string `json:"notes,omitempty"`
 }
 
 type pendingImport struct {
@@ -85,7 +87,7 @@ func (p *Pending) Stage(frag importer.Fragment, source string) (Staged, error) {
 	if err != nil {
 		return Staged{}, err
 	}
-	s := Staged{ID: p.newID(), Source: source, Preview: plan.Preview(p.g)}
+	s := Staged{ID: p.newID(), Source: source, Preview: plan.Preview(p.g), Notes: slices.Clone(frag.Notes)}
 	p.imports[s.ID] = &pendingImport{staged: s, frag: frag, plan: plan, seen: plan.Preview(p.g)}
 	return s, nil
 }
@@ -134,6 +136,7 @@ func (p *Pending) Confirm(id string) error {
 	if !reflect.DeepEqual(plan, pi.plan) || !reflect.DeepEqual(plan.Preview(p.g), pi.seen) {
 		return fmt.Errorf("confirm import %q: %w", id, ErrPreviewOutdated)
 	}
+	plan.Source = pi.staged.Source
 	if err := Apply(p.g, plan); err != nil {
 		return fmt.Errorf("confirm import %q: %w", id, err)
 	}
@@ -159,6 +162,7 @@ func cloneFragment(frag importer.Fragment) importer.Fragment {
 		Nodes:     slices.Clone(frag.Nodes),
 		Links:     slices.Clone(frag.Links),
 		RidesOver: slices.Clone(frag.RidesOver),
+		Notes:     slices.Clone(frag.Notes),
 	}
 	for i := range out.Nodes {
 		out.Nodes[i].Attrs = slices.Clone(out.Nodes[i].Attrs)

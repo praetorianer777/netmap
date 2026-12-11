@@ -3,7 +3,7 @@
   "info": {
     "title": "netmap API",
     "version": "1",
-    "description": "Reads and feeds netmap's multi-layer network graph. Every function of the web interface is available here. When netmap listens on the local machine only, the API has no authentication: anyone who can reach the listen address can read and change the graph. When it listens on an address other machines can reach, every operation but signing in (POST /session) answers 401 until the client signs in; signing in sets the HttpOnly cookie netmap_session, which later requests carry. Then a browser may send a request that changes something (any method but GET, HEAD and OPTIONS) only from netmap's own origin; from another origin it is refused with 403. Errors are JSON objects with an error message."
+    "description": "Reads and feeds netmap's multi-layer network graph. Every function of the web interface is available here. When netmap listens on the local machine only, the API has no authentication: anyone who can reach the listen address can read and change the graph. When it listens on an address other machines can reach, every operation but signing in (POST /session) answers 401 until the client signs in; signing in sets the HttpOnly cookie netmap_session, which later requests carry. A browser may send a request that changes something (any method but GET, HEAD and OPTIONS) only from netmap's own origin; from another origin it is refused with 403. On the local machine such a request must also name localhost or a loopback address as its host, else it is refused with 403 too. Errors are JSON objects with an error message."
   },
   "servers": [
     {
@@ -1581,6 +1581,10 @@
           "layer": {
             "$ref": "#/components/schemas/Layer"
           },
+          "source": {
+            "type": "string",
+            "description": "Importer, collector or person that added the element, such as \"importer:netplan\" or \"user:alice\"; \"unknown\" for one added before netmap recorded the source."
+          },
           "attrs": {
             "type": "array",
             "items": {
@@ -1595,17 +1599,30 @@
             },
             "description": "IDs of the elements this one rides over, sorted."
           },
+          "ridesOverSources": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "For each element in ridesOver, keyed by its ID, the importer, collector or person that recorded the relation; \"unknown\" for one recorded before netmap recorded the source."
+          },
           "location": {
             "type": "string",
             "description": "ID of the location the node is placed in; absent when it is placed nowhere. See GET /locations."
+          },
+          "locationSource": {
+            "type": "string",
+            "description": "Importer, collector or person that placed the node in its location; \"unknown\" for a placement made before netmap recorded the source. Absent when the node is placed nowhere."
           }
         },
         "required": [
           "id",
           "type",
           "layer",
+          "source",
           "attrs",
-          "ridesOver"
+          "ridesOver",
+          "ridesOverSources"
         ]
       },
       "Link": {
@@ -1621,6 +1638,10 @@
           "layer": {
             "$ref": "#/components/schemas/Layer"
           },
+          "source": {
+            "type": "string",
+            "description": "Importer, collector or person that added the element, such as \"importer:netplan\" or \"user:alice\"; \"unknown\" for one added before netmap recorded the source."
+          },
           "attrs": {
             "type": "array",
             "items": {
@@ -1635,6 +1656,13 @@
             },
             "description": "IDs of the elements this one rides over, sorted."
           },
+          "ridesOverSources": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "For each element in ridesOver, keyed by its ID, the importer, collector or person that recorded the relation; \"unknown\" for one recorded before netmap recorded the source."
+          },
           "a": {
             "type": "string",
             "description": "ID of the node at one end."
@@ -1648,8 +1676,10 @@
           "id",
           "type",
           "layer",
+          "source",
           "attrs",
           "ridesOver",
+          "ridesOverSources",
           "a",
           "b"
         ]
@@ -1687,11 +1717,16 @@
           "parent": {
             "type": "string",
             "description": "ID of the location one level above; absent for a region."
+          },
+          "source": {
+            "type": "string",
+            "description": "Importer, collector or person that added the location, such as \"user:alice\", or \"user:local\" when signing in is off; \"unknown\" for one added before netmap recorded the source."
           }
         },
         "required": [
           "id",
-          "level"
+          "level",
+          "source"
         ]
       },
       "NewLocation": {
@@ -1794,6 +1829,13 @@
           },
           "preview": {
             "$ref": "#/components/schemas/Preview"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the importer read but could not take in, such as a file the input refers to, each naming its place in the input. Left out when there is none."
           }
         },
         "required": [
@@ -1862,6 +1904,13 @@
             "type": "string",
             "description": "Graph ID of a link's second end; absent for nodes."
           },
+          "matchedBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Attributes of the identity key by which an element the import changes was recognised, such as [\"hostname\", \"site\"]; absent for add."
+          },
           "values": {
             "type": "array",
             "items": {
@@ -1898,6 +1947,10 @@
           "new": {
             "$ref": "#/components/schemas/SourcedValue",
             "description": "Value the import sets."
+          },
+          "contradictsIdentity": {
+            "type": "boolean",
+            "description": "True for a change of an attribute of another identity key than matchedBy: the import says the element is the stored one but gives a different value for something that also identifies it, such as another serial number. This can mean a replaced device or a wrong record. Absent when false."
           }
         },
         "required": [
@@ -1990,7 +2043,7 @@
           },
           "source": {
             "type": "string",
-            "description": "Importer, collector or person that made the change. For a value its source; for a node or link the source its initial values share, empty when they have none or differ; empty for rides-over relations, locations and placements, which record no source."
+            "description": "Importer, collector or person that made the change: who added or changed the node, link, rides-over relation, location, placement or value. \"unknown\" for an element, relation, location or placement added before netmap recorded its source; empty for removals."
           },
           "id": {
             "type": "string",
