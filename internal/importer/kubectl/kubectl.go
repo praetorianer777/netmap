@@ -457,3 +457,28 @@ func sortByName[T any](list []T, meta func(T) objectMeta) []T {
 		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
 	})
 }
+
+// Kind names the kinds of object input lists that the importer reads,
+// lower case, sorted and joined by "+", such as "node+pod+service", so
+// that `kubectl get nodes -o json` and `kubectl get pods -A -o json` of
+// one cluster are different kinds of input. It returns "list" when input
+// lists none of them.
+func (Importer) Kind(input []byte) string {
+	var l struct {
+		Items []struct {
+			Kind string `json:"kind"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(bytes.TrimSpace(input), &l)
+	var kinds []string
+	for _, it := range l.Items {
+		if k := strings.ToLower(it.Kind); known[it.Kind] && !slices.Contains(kinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	if len(kinds) == 0 {
+		return "list"
+	}
+	slices.Sort(kinds)
+	return strings.Join(kinds, "+")
+}

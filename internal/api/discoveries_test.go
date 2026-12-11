@@ -130,8 +130,8 @@ func TestStartDiscoveryRun(t *testing.T) {
 
 	var imp importJSON
 	c.do(http.MethodGet, "/imports/"+done.Import, "", http.StatusOK, &imp)
-	if imp.Importer != discoveryImporter || imp.Source != snmplldpSource {
-		t.Errorf("import importer %q, source %q; want %q from %q", imp.Importer, imp.Source, discoveryImporter, snmplldpSource)
+	if want := snmplldpSource + ":" + discA + "," + discSilent; imp.Importer != discoveryImporter || imp.Source != want {
+		t.Errorf("import importer %q, source %q; want %q from %q", imp.Importer, imp.Source, discoveryImporter, want)
 	}
 	added := map[graph.ID]string{}
 	for _, n := range imp.Preview.Nodes {

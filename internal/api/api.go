@@ -487,15 +487,12 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	if n := strings.TrimSpace(in.network); n != "" {
 		network = n
 	}
-	if source == "" {
-		source = in.fileName
-	}
 	imp, ok := s.pickImporter(w, format, in.input)
 	if !ok {
 		return
 	}
 	if source == "" {
-		source = "importer:" + imp.Name()
+		source = importer.Source(imp, in.input, host)
 	}
 	frag, err := importer.ImportFor(imp, in.input, source, host)
 	if code, ok := hostErrorCode(err); ok {
@@ -561,9 +558,6 @@ type importRequest struct {
 	// format, source, host and network are the form fields of that name,
 	// empty when the body is no form or the form leaves them out.
 	format, source, host, network string
-	// fileName is the name of the uploaded file, empty unless the input
-	// came as a multipart file part.
-	fileName string
 }
 
 // readImportRequest reads body by its media type: a multipart or URL-encoded
@@ -648,9 +642,6 @@ func readMultipart(body io.Reader, boundary string) (importRequest, error) {
 			}
 			seenInput = true
 			in.input = v
-			if name == "file" {
-				in.fileName = p.FileName()
-			}
 		case "format":
 			in.format = string(v)
 		case "source":

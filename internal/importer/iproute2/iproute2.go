@@ -404,3 +404,25 @@ func (b *builder) reaches(from, to graph.ID) bool {
 	}
 	return false
 }
+
+// Kinds of input Kind tells apart.
+const (
+	InputLink = "link"
+	InputAddr = "addr"
+)
+
+// Kind returns InputAddr for `ip -j addr` output, whose entries carry
+// "addr_info", and InputLink for `ip -j link` output, whose entries do
+// not.
+func (Importer) Kind(input []byte) string {
+	var entries []map[string]json.RawMessage
+	if json.Unmarshal(bytes.TrimSpace(input), &entries) != nil {
+		return InputLink
+	}
+	for _, e := range entries {
+		if e["addr_info"] != nil {
+			return InputAddr
+		}
+	}
+	return InputLink
+}

@@ -538,3 +538,6 @@ func (b *builder) reaches(from, to graph.ID) bool {
 	}
 	return false
 }
+
+// Kind returns "interfaces": the importer reads interfaces files only.
+func (Importer) Kind([]byte) string { return "interfaces" }
