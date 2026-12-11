@@ -192,15 +192,15 @@ func TestMisfitElementsListedAndFixable(t *testing.T) {
 		c.do(http.MethodPut, "/nodes/box1/type", `{"type": "lab-device"}`, http.StatusOK, &n)
 
 		s.mu.Lock()
-		err = s.g.RemoveNode("box2")
+		err = s.g.RemoveNode("box2", "")
 		s.mu.Unlock()
 		if err == nil {
 			t.Error("box2 was removed while cable1 ends at it")
 		}
 		s.mu.Lock()
-		err = s.g.RemoveLink("cable1")
+		err = s.g.RemoveLink("cable1", "")
 		if err == nil {
-			err = s.g.RemoveNode("box2")
+			err = s.g.RemoveNode("box2", "")
 		}
 		s.mu.Unlock()
 		if err != nil {

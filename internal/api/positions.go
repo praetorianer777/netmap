@@ -58,6 +58,30 @@ func (p *positions) put(in map[graph.ID]Position) error {
 	return nil
 }
 
+// remove deletes the positions of ids, or every position when all is set.
+// When save fails, the held positions stay as they were.
+func (p *positions) remove(ids []graph.ID, all bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	next := map[graph.ID]Position{}
+	if !all {
+		next = maps.Clone(p.m)
+		if next == nil {
+			next = map[graph.ID]Position{}
+		}
+		for _, id := range ids {
+			delete(next, id)
+		}
+	}
+	if p.save != nil {
+		if err := p.save(maps.Clone(next)); err != nil {
+			return err
+		}
+	}
+	p.m = next
+	return nil
+}
+
 // KeepPositions makes s start with the node positions initial and call
 // save with the full set of positions after each change to them. A PUT of
 // positions whose save fails answers 500 and changes nothing. It must be
@@ -93,6 +117,40 @@ func (s *Server) putPositions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.positions.put(in); err != nil {
+		writeError(w, http.StatusInternalServerError, "positions not saved: "+err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// deletePositions deletes the positions of the nodes named by the query
+// parameter node, or all positions with all=true. A request naming neither
+// is refused, so that a client with an empty selection cannot delete every
+// position by mistake.
+func (s *Server) deletePositions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	nodes := q["node"]
+	all := q.Get("all") == "true"
+	switch {
+	case q.Has("all") && q.Get("all") != "true":
+		writeError(w, http.StatusBadRequest, "all must be true or left out")
+		return
+	case all && len(nodes) > 0:
+		writeError(w, http.StatusBadRequest, "give either all=true or node, not both")
+		return
+	case !all && len(nodes) == 0:
+		writeError(w, http.StatusBadRequest, "name the nodes whose positions to delete with node, or give all=true")
+		return
+	}
+	ids := make([]graph.ID, 0, len(nodes))
+	for _, n := range nodes {
+		if n == "" {
+			writeError(w, http.StatusBadRequest, "node must not be empty")
+			return
+		}
+		ids = append(ids, graph.ID(n))
+	}
+	if err := s.positions.remove(ids, all); err != nil {
 		writeError(w, http.StatusInternalServerError, "positions not saved: "+err.Error())
 		return
 	}

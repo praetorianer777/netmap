@@ -86,7 +86,13 @@ test("collapsing a site shows it as one node", async (ctx) => {
 		vi.fn(
 			async (url: string) =>
 				new Response(
-					JSON.stringify(url.endsWith("/locations") ? { locations } : graph),
+					JSON.stringify(
+						url.endsWith("/locations")
+							? { locations }
+							: url.startsWith("/api/v1/nodes/")
+								? graph.nodes.find((n) => url.endsWith(`/${n.id}`))
+								: graph,
+					),
 					{ headers: { "Content-Type": "application/json" } },
 				),
 		),

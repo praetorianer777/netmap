@@ -107,13 +107,13 @@ func TestHistorySurvivesRestart(t *testing.T) {
 	must(t, g.SetType("sw1", "router", "user:test"))
 
 	clock = ts[4]
-	must(t, g.RemoveRidesOver("tunnel", "cable1"))
-	must(t, g.RemoveLink("tunnel"))
-	must(t, g.RemoveAttr("sw1", "hostname", graph.Observed))
+	must(t, g.RemoveRidesOver("tunnel", "cable1", ""))
+	must(t, g.RemoveLink("tunnel", ""))
+	must(t, g.RemoveAttr("sw1", "hostname", graph.Observed, ""))
 
 	clock = ts[5]
-	must(t, g.RemoveLink("cable1"))
-	must(t, g.RemoveNode("sw2"))
+	must(t, g.RemoveLink("cable1", ""))
+	must(t, g.RemoveNode("sw2", ""))
 
 	probes := []time.Time{t0}
 	for _, at := range ts[1:] {

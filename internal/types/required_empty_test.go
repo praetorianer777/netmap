@@ -84,7 +84,7 @@ types:
 		if err := g.SetAttr("r1", graph.Observed, "site", "", "collector:snmp"); err != nil {
 			t.Errorf("empty observed beside a filled intended value: %v", err)
 		}
-		if err := g.RemoveAttr("r1", "site", graph.Intended); !errors.Is(err, graph.ErrMissingRequired) {
+		if err := g.RemoveAttr("r1", "site", graph.Intended, ""); !errors.Is(err, graph.ErrMissingRequired) {
 			t.Errorf("removing the value beside an empty one: got %v, want ErrMissingRequired", err)
 		}
 		if err := g.SetAttr("r1", graph.Intended, "site", "", "user:alice"); !errors.Is(err, graph.ErrMissingRequired) {

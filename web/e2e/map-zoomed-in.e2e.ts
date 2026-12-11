@@ -159,4 +159,27 @@ test("pans a zoomed-in map of 5,000 nodes and 10,000 links at 30 frames per seco
 	await expect(
 		page.locator('.react-flow__node[data-faded="true"]').first(),
 	).toBeAttached();
+	const selected = await page
+		.getByTestId("map-links")
+		.getAttribute("data-selected");
+	// The element panel names the link it was handed, as it loads or fails to.
+	await expect(
+		page
+			.getByRole("complementary")
+			.getByText(new RegExp(`\\b${selected}\\b`))
+			.first(),
+	).toBeVisible();
+
+	const overlay = page.getByRole("button", { name: "Show overlay" });
+	await overlay.click();
+	await expect(overlay).toHaveAttribute("aria-pressed", "true");
+
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("map-links")).toHaveAttribute(
+		"data-selected",
+		"",
+	);
+	await expect(
+		page.locator('.react-flow__node[data-faded="true"]'),
+	).toHaveCount(0);
 });
