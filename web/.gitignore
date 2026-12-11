@@ -4,3 +4,5 @@ node_modules/
 /playwright.json
 /test-results/
 /playwright-report/
+/test-results-journeys/
+/playwright-journeys.json
