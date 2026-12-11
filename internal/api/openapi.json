@@ -166,13 +166,13 @@
       "post": {
         "operationId": "postImport",
         "summary": "Read an input and stage it as a pending import.",
-        "description": "Reads the request body as one input in the format the query parameter format names, or in the format detected when format is absent. The graph does not change: the response shows what confirming the import would change. The body may hold at most 8 MiB (8388608 bytes).",
+        "description": "Reads one input and stages it as a pending import. The graph does not change: the response shows what confirming the import would change. The request body is read by its Content-Type. A multipart/form-data body uploads a file in the field file or carries pasted text in the field text; an application/x-www-form-urlencoded body carries pasted text in the field text. Such a form must carry exactly one of file and text, and the input must not be empty or blank. Any other Content-Type, or none, makes the whole body the input. The input is read in the format that format names, or in the format detected when format is absent. format and source may be given as form fields or as query parameters; a non-empty form field wins over the query parameter of the same name. The whole request body may hold at most 8 MiB (8388608 bytes).",
         "parameters": [
           {
             "name": "format",
             "in": "query",
             "required": false,
-            "description": "Name of the importer to read the input with (see GET /importers). Absent: the format is detected.",
+            "description": "Name of the importer to read the input with (see GET /importers). A form field format overrides it. Absent in both: the format is detected.",
             "schema": {
               "type": "string"
             }
@@ -181,7 +181,7 @@
             "name": "source",
             "in": "query",
             "required": false,
-            "description": "Source recorded with every imported value. Importers that cannot read a host name from the input, such as netplan and iproute2, use it as the host name, so pass for example netplan:web01. Absent: importer:<format>.",
+            "description": "Source recorded with every imported value. Importers that cannot read a host name from the input, such as netplan and iproute2, use it as the host name, so pass for example netplan:web01. A form field source overrides it. Absent in both: the name of the uploaded file, if the input is one, else importer:<format>.",
             "schema": {
               "type": "string"
             }
@@ -189,12 +189,64 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The raw input, such as a netplan file or the output of ip -j addr. At most 8 MiB.",
+          "description": "The input: a raw body, such as a netplan file or the output of ip -j addr, or a form that uploads or pastes it. At most 8 MiB in all.",
           "content": {
             "*/*": {
               "schema": {
                 "type": "string",
                 "maxLength": 8388608
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "description": "Exactly one of file and text.",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "contentMediaType": "application/octet-stream",
+                    "description": "The input as an uploaded file. Its file name is the source when neither the form nor the query names one. Leave out when text is given."
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "The input as pasted text. Leave out when file is given."
+                  },
+                  "format": {
+                    "type": "string",
+                    "description": "Name of the importer to read the input with; overrides the query parameter format."
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "Source recorded with every imported value; overrides the query parameter source."
+                  }
+                }
+              },
+              "encoding": {
+                "file": {
+                  "contentType": "*/*"
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "description": "The input as pasted text."
+                  },
+                  "format": {
+                    "type": "string",
+                    "description": "Name of the importer to read the input with; overrides the query parameter format."
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "Source recorded with every imported value; overrides the query parameter source."
+                  }
+                },
+                "required": [
+                  "text"
+                ]
               }
             }
           }
@@ -219,7 +271,7 @@
             }
           },
           "400": {
-            "description": "Unknown format, an input no importer recognises, or an input that is not valid in its format.",
+            "description": "Unknown format, an input no importer recognises, an input that is not valid in its format, a form that carries neither or both of file and text, or an empty input in a form.",
             "content": {
               "application/json": {
                 "schema": {
@@ -239,7 +291,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than 8 MiB.",
+            "description": "The request body is larger than 8 MiB.",
             "content": {
               "application/json": {
                 "schema": {
