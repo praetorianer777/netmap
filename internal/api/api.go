@@ -1,8 +1,8 @@
 // Package api serves netmap's HTTP API under Prefix: the graph, its
 // locations, the changes made to it and its drift, the types it accepts, the
-// importers, and imports that wait in a preview until a person confirms or
-// discards them. The embedded OpenAPI document, served at
-// Prefix+"/openapi.json", describes every route.
+// importers, imports that wait in a preview until a person confirms or
+// discards them, and where the map places each node. The embedded OpenAPI
+// document, served at Prefix+"/openapi.json", describes every route.
 //
 // The API has no authentication; whoever reaches the listen address can
 // read and change the graph.
@@ -65,10 +65,12 @@ var routes = []route{
 	{http.MethodGet, "/imports/{id}", (*Server).getImport},
 	{http.MethodPost, "/imports/{id}/confirm", (*Server).confirmImport},
 	{http.MethodDelete, "/imports/{id}", (*Server).discardImport},
+	{http.MethodGet, "/positions", (*Server).getPositions},
+	{http.MethodPut, "/positions", (*Server).putPositions},
 }
 
-// Server is the API's http.Handler. It holds the graph in memory; the
-// graph starts empty. It is safe for concurrent use.
+// Server is the API's http.Handler. It holds the graph and the map's node
+// positions in memory; both start empty. It is safe for concurrent use.
 type Server struct {
 	// mu guards g: the graph is not safe for concurrent use, so readers
 	// hold mu for reading and confirming an import holds it for writing.
@@ -82,6 +84,8 @@ type Server struct {
 	// which merge.Staged does not record.
 	formatsMu sync.Mutex
 	formats   map[string]string
+
+	positions positions
 
 	mux *http.ServeMux
 }
