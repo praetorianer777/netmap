@@ -447,7 +447,7 @@ func (c *computer) checkAttrs(from graph.ID, t types.Type, attrs []graph.AttrVal
 		if !ok {
 			return fmt.Errorf("attribute %q of fragment element %q: %w: type %q does not declare it", a.Name, from, graph.ErrUndeclaredAttribute, t.Name)
 		}
-		if err := check(a.Value); err != nil {
+		if err := check(a.Value); err != nil && a.State == graph.Intended {
 			return fmt.Errorf("attribute %q of fragment element %q: %w: %w", a.Name, from, graph.ErrInvalidValue, err)
 		}
 		k := graph.AttrValue{Name: a.Name, State: a.State}
