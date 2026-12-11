@@ -86,7 +86,7 @@ func TestHistorySurvivesRestart(t *testing.T) {
 	g.SetClock(func() time.Time { return clock })
 
 	must(t, g.AddLocation(graph.Location{ID: "eu", Level: graph.Region}))
-	must(t, g.AddLocation(graph.Location{ID: "fra", Level: graph.Site, Parent: "eu"}))
+	must(t, g.AddLocation(graph.Location{ID: "fra", Name: "Frankfurt", Level: graph.Site, Parent: "eu"}))
 	must(t, g.AddNode(graph.Node{ID: "sw1", Type: "switch", Layer: graph.Physical},
 		graph.AttrValue{Name: "hostname", State: graph.Observed, Value: "sw1", Source: "collector:snmp"},
 		graph.AttrValue{Name: "mtu", State: graph.Intended, Value: "1500", Source: "user:alice"}))
@@ -245,6 +245,19 @@ func TestUnknownVersionRefusesToOpen(t *testing.T) {
 
 	if _, err := Open(dir, anyTypes{}, nil); !errors.Is(err, ErrDamaged) || !strings.Contains(err.Error(), "version 2") {
 		t.Fatalf("Open with a version 2 record = %v, want an error naming the version", err)
+	}
+}
+
+func TestLocationWithoutNameOpens(t *testing.T) {
+	dir := t.TempDir()
+	line := `{"v":1,"kind":"location-added","at":"2026-12-01T09:00:00Z","location":{"id":"eu","level":"region"}}` + "\n"
+	must(t, os.WriteFile(filepath.Join(dir, FileName), []byte(line), 0o600))
+
+	s := open(t, dir)
+	defer s.Close()
+	loc, ok := s.Graph().Location("eu")
+	if !ok || loc != (graph.Location{ID: "eu", Level: graph.Region}) {
+		t.Fatalf("location from a line without a name = %+v, %v; want region eu with an empty name", loc, ok)
 	}
 }
 

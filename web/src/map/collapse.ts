@@ -1,4 +1,4 @@
-import type { Graph, GraphLink, GraphNode, Location } from "../api";
+import { locationLabel, type Graph, type GraphLink, type GraphNode, type Location } from "../api";
 import type { Visible } from "./filter";
 
 /** The type of the node that stands in for a collapsed site. */
@@ -15,6 +15,8 @@ export interface CollapsedGraph extends Graph {
 	sites: Map<string, string>;
 	/** Maps the node of each collapsed site to the IDs of the nodes it stands for. */
 	members: Map<string, string[]>;
+	/** Maps the node of each collapsed site to the site's name, or its ID when it has none. */
+	labels: Map<string, string>;
 }
 
 /** The sites among locations, in the order given. */
@@ -58,19 +60,22 @@ export function collapse(
 	collapsed: ReadonlySet<string>,
 ): CollapsedGraph {
 	const siteOf = siteOfLocations(locations);
+	const byLocation = new Map(locations.map((l) => [l.id, l]));
 	const replace = new Map<string, string>();
 	const members = new Map<string, string[]>();
 	const siteIds = new Map<string, string>();
+	const labels = new Map<string, string>();
 	for (const n of graph.nodes) {
 		const site = n.location === undefined ? undefined : siteOf.get(n.location);
 		if (site === undefined || !collapsed.has(site)) continue;
 		const id = siteNodeId(site);
 		replace.set(n.id, id);
 		siteIds.set(id, site);
+		labels.set(id, locationLabel(byLocation.get(site)!));
 		members.set(id, [...(members.get(id) ?? []), n.id]);
 	}
 	if (replace.size === 0) {
-		return { ...graph, sites: siteIds, members };
+		return { ...graph, sites: siteIds, members, labels };
 	}
 
 	const inner = new Map<string, GraphLink[]>();
@@ -127,6 +132,7 @@ export function collapse(
 		links: links.map((l) => remapped(l, remap(l.id, l.ridesOver))),
 		sites: siteIds,
 		members,
+		labels,
 	};
 }
 
