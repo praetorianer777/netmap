@@ -650,6 +650,9 @@ func readMultipart(body io.Reader, boundary string) (importRequest, error) {
 			}
 			seenInput = true
 			in.input = v
+			if name == "file" {
+				in.fileName = p.FileName()
+			}
 		case "format":
 			in.format = string(v)
 		case "source":
