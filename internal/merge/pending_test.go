@@ -124,6 +124,7 @@ func TestApplyOnlyAfterConfirm(t *testing.T) {
 		if err := p.Confirm(s.ID); err != nil {
 			t.Fatalf("Confirm: %v", err)
 		}
+		plan.Source = sourceB
 		if err := merge.Apply(twin, plan); err != nil {
 			t.Fatal(err)
 		}

@@ -23,17 +23,21 @@
 //
 // The MAC address is the permanent address when iproute2 reports one
 // (permaddr, or perm_hwaddr of a bond member), because a bond member
-// carries the bond's address while enslaved. An all-zero address, such as
-// the loopback's, and one that is not a MAC address, such as a GRE
+// carries the bond's address while enslaved. An address of another length
+// than 6 bytes, such as an InfiniBand or FireWire address, goes into
+// hardware-address instead (NETMAP-R125). An all-zero address, such as the
+// loopback's, and one that is no hardware address at all, such as a GRE
 // tunnel's, are left out.
 //
 // Left out as well: loopback addresses (127.0.0.0/8, ::1) and link-local
 // addresses (169.254.0.0/16, fe80::/10), because the same such address
-// recurs on many interfaces and hosts and the ip-address identity (vrf and
-// address) would merge them into one node; addresses of a member of a VRF
-// device, together with its rides-over to the VRF, because netmap has no
-// rule yet for naming the vrf of an address; and mtu, qdisc, group, altnames,
-// broadcast addresses, address lifetimes and the driver details of -d.
+// recurs on many interfaces and hosts and the ip-address identity
+// (network, vrf and address) would merge them into one node; addresses of
+// a member of a VRF device, together with its rides-over to the VRF,
+// because netmap has no rule yet for naming the vrf of an address; and
+// mtu, qdisc, group, altnames, broadcast addresses, address lifetimes and
+// the driver details of -d. Every address gets the network and vrf
+// "default", because the output names neither.
 // A master or parent that the input does not list, such as a parent in
 // another network namespace, gets no rides-over relation.
 //
@@ -61,6 +65,10 @@ const Name = "iproute2"
 
 // DefaultVRF is the vrf of every imported address.
 const DefaultVRF = "default"
+
+// DefaultNetwork is the network of every imported address, because the
+// output does not say which isolated network its host is in.
+const DefaultNetwork = "default"
 
 // detected is the confidence Detect gives iproute2 output: high, but below
 // Certain, because another JSON format could share the shape.
@@ -145,14 +153,16 @@ func (l *link) kind() string {
 	return ""
 }
 
-func (l *link) mac() string {
+// hardwareAddress returns the attribute and value of the link's hardware
+// address, or "" and "" when it has none worth keeping.
+func (l *link) hardwareAddress() (string, string) {
 	for _, s := range []string{l.PermAddr, l.permHWAddr(), l.Address} {
 		hw, err := net.ParseMAC(s)
 		if err == nil && slices.ContainsFunc(hw, func(b byte) bool { return b != 0 }) {
-			return s
+			return importer.HardwareAddressAttrFor(hw), s
 		}
 	}
-	return ""
+	return "", ""
 }
 
 func (l *link) permHWAddr() string {
@@ -285,8 +295,8 @@ func (b *builder) addInterface(l *link) error {
 	if k := l.kind(); k != "" {
 		attrs = append(attrs, b.value("kind", k))
 	}
-	if mac := l.mac(); mac != "" {
-		attrs = append(attrs, b.value("mac-address", mac))
+	if name, hw := l.hardwareAddress(); hw != "" {
+		attrs = append(attrs, b.value(name, hw))
 	}
 	if l.Flags != nil {
 		attrs = append(attrs, b.value("enabled", fmt.Sprint(slices.Contains(l.Flags, "UP"))))
@@ -327,6 +337,7 @@ func (b *builder) addInterface(l *link) error {
 		b.frag.Nodes = append(b.frag.Nodes, importer.NodeEntry{
 			Node: graph.Node{ID: addrID, Type: "ip-address", Layer: graph.L3},
 			Attrs: []graph.AttrValue{
+				b.value("network", DefaultNetwork),
 				b.value("vrf", DefaultVRF),
 				b.value("address", addr.String()),
 				b.value("prefix", p.String()),

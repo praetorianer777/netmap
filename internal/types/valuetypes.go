@@ -51,9 +51,11 @@ func (v ValueType) Valid() bool {
 // Check reports whether s is a valid value of type v and wraps
 // ErrInvalidValue if not. Every string is a valid String. An Integer is a
 // base-10 number with an optional sign that fits in 64 bits. A Boolean is
-// "true" or "false". An IPAddress, IPPrefix or MACAddress is what
-// netip.ParseAddr, netip.ParsePrefix or net.ParseMAC accept. For a v that
-// is not Valid, Check wraps ErrUnknownValueType.
+// "true" or "false". An IPAddress is what netip.ParseAddr accepts, without
+// an IPv6 zone such as "%eth0". An IPPrefix is what netip.ParsePrefix
+// accepts, without host bits set: 192.0.2.0/24, not 192.0.2.1/24. A
+// MACAddress is a 6-byte address in a form net.ParseMAC accepts. For a v
+// that is not Valid, Check wraps ErrUnknownValueType.
 func (v ValueType) Check(s string) error {
 	var err error
 	switch v {
@@ -66,11 +68,20 @@ func (v ValueType) Check(s string) error {
 			err = errors.New(`want "true" or "false"`)
 		}
 	case IPAddress:
-		_, err = netip.ParseAddr(s)
+		var a netip.Addr
+		if a, err = netip.ParseAddr(s); err == nil && a.Zone() != "" {
+			err = fmt.Errorf("zone %q not allowed", a.Zone())
+		}
 	case IPPrefix:
-		_, err = netip.ParsePrefix(s)
+		var p netip.Prefix
+		if p, err = netip.ParsePrefix(s); err == nil && p != p.Masked() {
+			err = fmt.Errorf("host bits set, want %s", p.Masked())
+		}
 	case MACAddress:
-		_, err = net.ParseMAC(s)
+		var hw net.HardwareAddr
+		if hw, err = net.ParseMAC(s); err == nil && len(hw) != 6 {
+			err = fmt.Errorf("%d bytes, want 6", len(hw))
+		}
 	default:
 		return fmt.Errorf("%w: %q", ErrUnknownValueType, string(v))
 	}
