@@ -26,7 +26,7 @@
 // stanza's "netmask" (dotted or a prefix length); several may share one
 // line, as ifupdown2 allows. An address without a prefix length is a host
 // address, /32 or /128, as `ip addr add` takes it. Every address gets the
-// vrf "default".
+// network and the vrf "default", because the file names neither.
 //
 // The file can name more configuration with "source" and
 // "source-directory" lines, and "mapping" stanzas choose stanzas by a
@@ -64,6 +64,10 @@ import (
 
 // Name is the name the importer registers under.
 const Name = "ifupdown"
+
+// DefaultNetwork is the network of every imported address, because the
+// file does not say which isolated network its host is in.
+const DefaultNetwork = "default"
 
 // DefaultVRF is the vrf of every imported address.
 const DefaultVRF = "default"
@@ -473,6 +477,7 @@ func (b *builder) addInterface(i *iface) {
 		b.frag.Nodes = append(b.frag.Nodes, importer.NodeEntry{
 			Node: graph.Node{ID: addrID, Type: "ip-address", Layer: graph.L3},
 			Attrs: []graph.AttrValue{
+				b.value("network", DefaultNetwork),
 				b.value("vrf", DefaultVRF),
 				b.value("address", p.Addr().String()),
 				b.value("prefix", p.Masked().String()),

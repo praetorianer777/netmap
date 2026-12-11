@@ -67,7 +67,7 @@ func TestIfupdownImporter(t *testing.T) {
 				if !slices.Equal(got.rides, rides) {
 					t.Errorf("rides-over = %q; want %q", got.rides, rides)
 				}
-				wantAddrs := map[string]string{want.addr: "vmbr0 vrf default prefix 10.168.92.0/24"}
+				wantAddrs := map[string]string{want.addr: "vmbr0 network default vrf default prefix 10.168.92.0/24"}
 				if !reflect.DeepEqual(got.addrs, wantAddrs) {
 					t.Errorf("addresses = %v; want %v", got.addrs, wantAddrs)
 				}
@@ -172,14 +172,14 @@ iface host1 inet static
 			t.Errorf("rides-over = %q; want %q", got.rides, wantRides)
 		}
 		wantAddrs := map[string]string{
-			"192.0.2.10":   "eno1 vrf default prefix 192.0.2.0/24",
-			"2001:db8::10": "eno1 vrf default prefix 2001:db8::/64",
-			"192.0.2.11":   "eno1 vrf default prefix 192.0.2.0/24",
-			"198.51.100.1": "br0 vrf default prefix 198.51.100.0/24",
-			"198.51.100.2": "br0 vrf default prefix 198.51.100.0/24",
-			"203.0.113.1":  "br0.100 vrf default prefix 203.0.113.0/24",
-			"10.9.9.1":     "gre1 vrf default prefix 10.9.9.0/30",
-			"192.0.2.50":   "host1 vrf default prefix 192.0.2.50/32",
+			"192.0.2.10":   "eno1 network default vrf default prefix 192.0.2.0/24",
+			"2001:db8::10": "eno1 network default vrf default prefix 2001:db8::/64",
+			"192.0.2.11":   "eno1 network default vrf default prefix 192.0.2.0/24",
+			"198.51.100.1": "br0 network default vrf default prefix 198.51.100.0/24",
+			"198.51.100.2": "br0 network default vrf default prefix 198.51.100.0/24",
+			"203.0.113.1":  "br0.100 network default vrf default prefix 203.0.113.0/24",
+			"10.9.9.1":     "gre1 network default vrf default prefix 10.9.9.0/30",
+			"192.0.2.50":   "host1 network default vrf default prefix 192.0.2.50/32",
 		}
 		if !reflect.DeepEqual(got.addrs, wantAddrs) {
 			t.Errorf("addresses = %v; want %v", got.addrs, wantAddrs)
@@ -338,7 +338,7 @@ func summarise(t *testing.T, f importer.Fragment, src, host string) summary {
 			name[n.Node.ID] = a["name"]
 		case "ip-address":
 			name[n.Node.ID] = a["address"]
-			s.addrs[a["address"]] = "vrf " + a["vrf"] + " prefix " + a["prefix"]
+			s.addrs[a["address"]] = "network " + a["network"] + " vrf " + a["vrf"] + " prefix " + a["prefix"]
 		}
 	}
 	if servers != 1 {
