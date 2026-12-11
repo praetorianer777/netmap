@@ -1,0 +1,5 @@
+{"config":{"rootDir":"/repo/web/e2e"},"suites":[{"title":"map.e2e.ts","file":"map.e2e.ts","specs":[
+ {"title":"draws","file":"map.e2e.ts","tests":[{"projectName":"chromium","annotations":[{"type":"netmap-requirement","description":"DEMO-R4"}],
+  "results":[{"status":"passed","duration":1500,"errors":[],"stdout":[{"text":"drawn\n"}],"annotations":[{"type":"netmap-requirement","description":"DEMO-R4"}]}]}]}],
+ "suites":[{"title":"zoom","file":"map.e2e.ts","specs":[{"title":"zooms","file":"map.e2e.ts","tests":[{"projectName":"chromium","annotations":[],
+  "results":[{"status":"timedOut","duration":30000,"errors":[{"message":"timed out"}],"stdout":[],"annotations":[]}]}]}]}]}]}
