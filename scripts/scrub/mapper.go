@@ -509,9 +509,6 @@ func (m *Mapper) MapMAC(b []byte) []byte {
 	return r
 }
 
-var keepDomains = map[string]bool{"local": true, "localdomain": true, "lan": true, "home": true,
-	"internal": true, "home.arpa": true, "cluster.local": true}
-
 // MapHost replaces a host name; a domain after the first label gets its own
 // fake so hosts of one domain stay together.
 func (m *Mapper) MapHost(s string) string {
@@ -535,11 +532,11 @@ func (m *Mapper) MapHost(s string) string {
 	return out
 }
 
-// MapDomain replaces a DNS domain with example.net, example-2.net and so on;
-// generic local suffixes stay.
+// MapDomain replaces a DNS domain with example.net, example-2.net and so on.
+// Even suffixes like .local or .home go: a set of them hints at the network.
 func (m *Mapper) MapDomain(d string) string {
 	d = strings.ToLower(strings.TrimSuffix(d, "."))
-	if d == "" || keepDomains[d] || strings.HasSuffix(d, ".cluster.local") {
+	if d == "" {
 		return d
 	}
 	return m.fake("domain", d, func(n int) string {
@@ -548,6 +545,12 @@ func (m *Mapper) MapDomain(d string) string {
 		}
 		return fmt.Sprintf("example-%d.net", n)
 	})
+}
+
+// ShortHost is the fake host without a domain, for file and folder names.
+func (m *Mapper) ShortHost(s string) string {
+	h, _, _ := strings.Cut(m.MapHost(s), ".")
+	return h
 }
 
 func (m *Mapper) addHost(s string) {
