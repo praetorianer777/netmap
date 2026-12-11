@@ -58,7 +58,7 @@ func TestTypeFromDefinitionFile(t *testing.T) {
 			{Name: "hostname", Description: "Host name configured on the appliance", Type: String},
 			{Name: "site", Description: "Site the appliance serves", Type: String},
 		},
-		Identity: []string{"serial"},
+		Identity: [][]string{{"serial"}},
 	}
 	wantTunnel := Type{
 		Name:  "sdwan-tunnel",
@@ -68,7 +68,7 @@ func TestTypeFromDefinitionFile(t *testing.T) {
 			{Name: "tunnel-id", Description: "Tunnel identifier assigned by the controller", Type: String},
 			{Name: "transport", Description: "Underlay transport, such as mpls or internet", Type: String},
 		},
-		Identity: []string{"tunnel-id"},
+		Identity: [][]string{{"tunnel-id"}},
 	}
 
 	if got, ok := r.NodeType("sdwan-edge"); !ok || !reflect.DeepEqual(got, wantEdge) {
@@ -127,9 +127,9 @@ func TestReturnedTypesAreCopies(t *testing.T) {
 	}
 	got, _ := r.NodeType("sdwan-edge")
 	got.Attributes[0].Name = "changed"
-	got.Identity[0] = "changed"
+	got.Identity[0][0] = "changed"
 	again, _ := r.NodeType("sdwan-edge")
-	if again.Attributes[0].Name != "serial" || again.Identity[0] != "serial" {
+	if again.Attributes[0].Name != "serial" || again.Identity[0][0] != "serial" {
 		t.Fatalf("registry changed through a returned type: %+v", again)
 	}
 }
