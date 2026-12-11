@@ -734,6 +734,160 @@
         }
       }
     },
+    "/discoveries": {
+      "post": {
+        "operationId": "startDiscovery",
+        "summary": "Start a discovery run.",
+        "description": "Starts an SNMP LLDP discovery from the seed addresses in the background and answers at once. The run reads each device's LLDP neighbour table and follows the neighbours' management addresses up to hopLimit hops. Its progress and the devices it could not poll are read with GET on the URL in Location. When the run finds something, its result is staged as a pending import under /imports, which changes the graph only when it is confirmed. A run that is cancelled, fails or finds nothing stages nothing. Only one run goes at a time. The SNMP credentials are kept in memory for the run only: they are never saved, never logged and never returned. The body may hold at most 8 MiB (8388608 bytes).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDiscovery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The run has started; its URL is in Location.",
+            "headers": {
+              "Location": {
+                "description": "URL of the discovery run.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discovery"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a discovery: no seed, an unknown SNMP version, missing or incomplete credentials, or a hop limit or port out of range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another discovery is still running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 8 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/discoveries/{id}": {
+      "get": {
+        "operationId": "getDiscovery",
+        "summary": "A discovery run, its progress and its device errors.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Discovery run ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The discovery run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discovery"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No discovery run has this ID; the API forgets the oldest finished runs once it holds more than 20.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "cancelDiscovery",
+        "summary": "Cancel a running discovery.",
+        "description": "Stops the run. A cancelled run stages nothing, even if it had found devices.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Discovery run ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run, now cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discovery"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No discovery run has this ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The run is no longer running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/positions": {
       "get": {
         "operationId": "getPositions",
@@ -1579,6 +1733,192 @@
         "required": [
           "x",
           "y"
+        ]
+      },
+      "NewDiscovery": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "What a discovery run starts from and how it reaches the devices.",
+        "properties": {
+          "seeds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "IP addresses or host names the walk starts from. At least one is required."
+          },
+          "hopLimit": {
+            "type": "integer",
+            "description": "How many LLDP hops away from a seed devices are polled: 0 polls only the seeds, whose neighbours still appear in the result. Default 2, at most 8."
+          },
+          "snmp": {
+            "$ref": "#/components/schemas/SNMPCredentials"
+          }
+        },
+        "required": [
+          "seeds",
+          "snmp"
+        ]
+      },
+      "SNMPCredentials": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "How the run speaks SNMP: version 2c with a community, or version 3 with a USM user. Write-only: no response returns these values.",
+        "properties": {
+          "version": {
+            "type": "string",
+            "enum": [
+              "2c",
+              "3"
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "description": "UDP port of every agent. Default 161."
+          },
+          "community": {
+            "type": "string",
+            "description": "Community for version 2c; required there."
+          },
+          "user": {
+            "type": "string",
+            "description": "USM user for version 3; required there."
+          },
+          "authProtocol": {
+            "type": "string",
+            "enum": [
+              "",
+              "MD5",
+              "SHA",
+              "SHA224",
+              "SHA256",
+              "SHA384",
+              "SHA512"
+            ],
+            "description": "Version 3 authentication protocol; empty for none."
+          },
+          "authPassphrase": {
+            "type": "string",
+            "description": "Required with an authentication protocol."
+          },
+          "privProtocol": {
+            "type": "string",
+            "enum": [
+              "",
+              "DES",
+              "AES",
+              "AES192",
+              "AES256",
+              "AES192C",
+              "AES256C"
+            ],
+            "description": "Version 3 privacy protocol; empty for none. Needs authentication."
+          },
+          "privPassphrase": {
+            "type": "string",
+            "description": "Required with a privacy protocol."
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "Discovery": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A discovery run. It holds no credentials.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "description": "running until the walk ends; done when its result is staged as the pending import named by import; failed when it found nothing or could not finish, explained by error; cancelled when it was cancelled. Only done stages an import."
+          },
+          "seeds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hopLimit": {
+            "type": "integer"
+          },
+          "snmpVersion": {
+            "type": "string",
+            "enum": [
+              "2c",
+              "3"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Absent while the run is running."
+          },
+          "devicesVisited": {
+            "type": "integer",
+            "description": "Devices the run has tried to poll so far, whether they answered or not."
+          },
+          "devicesTotal": {
+            "type": "integer",
+            "description": "devicesVisited plus the devices waiting to be polled. It grows as the run learns of neighbours."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceError"
+            },
+            "description": "Devices that could not be polled so far."
+          },
+          "import": {
+            "type": "string",
+            "description": "ID of the pending import the run staged, under /imports; present only when state is done."
+          },
+          "error": {
+            "type": "string",
+            "description": "Why the run failed; present only when state is failed."
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "seeds",
+          "hopLimit",
+          "snmpVersion",
+          "startedAt",
+          "devicesVisited",
+          "devicesTotal",
+          "errors"
+        ]
+      },
+      "DeviceError": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A device a discovery could not poll.",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Address the run tried to poll."
+          },
+          "error": {
+            "type": "string",
+            "description": "Why polling failed, such as a timeout."
+          }
+        },
+        "required": [
+          "address",
+          "error"
         ]
       }
     }

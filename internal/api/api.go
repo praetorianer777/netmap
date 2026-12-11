@@ -1,7 +1,8 @@
 // Package api serves netmap's HTTP API under Prefix: the graph, its
 // locations, the changes made to it and its drift, the types it accepts, the
 // importers, imports that wait in a preview until a person confirms or
-// discards them, and where the map places each node. The embedded OpenAPI
+// discards them, discovery runs that stage such imports, and where the map
+// places each node. The embedded OpenAPI
 // document, served at Prefix+"/openapi.json", describes every route.
 //
 // The API has no authentication; whoever reaches the listen address can
@@ -67,6 +68,9 @@ var routes = []route{
 	{http.MethodGet, "/imports/{id}", (*Server).getImport},
 	{http.MethodPost, "/imports/{id}/confirm", (*Server).confirmImport},
 	{http.MethodDelete, "/imports/{id}", (*Server).discardImport},
+	{http.MethodPost, "/discoveries", (*Server).postDiscovery},
+	{http.MethodGet, "/discoveries/{id}", (*Server).getDiscovery},
+	{http.MethodDelete, "/discoveries/{id}", (*Server).cancelDiscovery},
 	{http.MethodGet, "/positions", (*Server).getPositions},
 	{http.MethodPut, "/positions", (*Server).putPositions},
 }
@@ -93,6 +97,8 @@ type Server struct {
 	formats   map[string]string
 
 	positions positions
+
+	discoveries discoveries
 
 	mux *http.ServeMux
 }
