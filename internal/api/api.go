@@ -135,7 +135,11 @@ func NewForGraph(g *graph.Graph, live *types.Live, importers *importer.Registry,
 	}
 	for _, rt := range routes {
 		h := rt.handle
-		s.mux.HandleFunc(rt.method+" "+Prefix+rt.path, func(w http.ResponseWriter, r *http.Request) { h(s, w, r) })
+		s.mux.HandleFunc(rt.method+" "+Prefix+rt.path, func(w http.ResponseWriter, r *http.Request) {
+			if limitBody(w, r) {
+				h(s, w, r)
+			}
+		})
 	}
 	s.mux.HandleFunc("/", s.notRouted)
 	s.handler = s.mux
@@ -143,6 +147,38 @@ func NewForGraph(g *graph.Graph, live *types.Live, importers *importer.Registry,
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+
+// limitBody answers 413 and returns false when r's body is larger than
+// MaxBodyBytes. It runs after the sign-in guard and before any handler
+// reads the body. A body of unknown length is read here in full: a
+// handler that stops at the end of the first JSON value would otherwise
+// accept any amount of trailing data.
+func limitBody(w http.ResponseWriter, r *http.Request) bool {
+	if r.ContentLength > MaxBodyBytes {
+		writeTooLarge(w)
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+	if r.ContentLength >= 0 {
+		return true
+	}
+	b, err := io.ReadAll(r.Body)
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		writeTooLarge(w)
+		return false
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "read body: "+err.Error())
+		return false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	r.ContentLength = int64(len(b))
+	return true
+}
+
+func writeTooLarge(w http.ResponseWriter) {
+	writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body larger than %d bytes", MaxBodyBytes))
+}
 
 // notRouted answers in JSON what ServeMux would answer in text: 405 with
 // an Allow header when the path is routed for other methods, else 404.
@@ -266,6 +302,8 @@ type attrJSON struct {
 	Value  string      `json:"value"`
 	Source string      `json:"source"`
 	At     time.Time   `json:"at"`
+	// Malformed is why an observed value does not match its value type.
+	Malformed string `json:"malformed,omitempty"`
 }
 
 func (s *Server) getGraph(w http.ResponseWriter, _ *http.Request) {
@@ -318,7 +356,7 @@ func (s *Server) node(n graph.Node) nodeJSON {
 	out := nodeJSON{ID: n.ID, Type: n.Type, Layer: n.Layer, Source: n.Source, Attrs: []attrJSON{},
 		RidesOver: []graph.ID{}, RidesOverSources: map[graph.ID]string{}}
 	for _, a := range s.g.Attrs(n.ID) {
-		out.Attrs = append(out.Attrs, attrJSON{a.Name, a.State, a.Value.Value, a.Source, a.At})
+		out.Attrs = append(out.Attrs, attrJSON{a.Name, a.State, a.Value.Value, a.Source, a.At, s.g.Malformed(n.ID, a.State, a.Name)})
 	}
 	for _, lower := range s.g.RidesOver(n.ID) {
 		out.RidesOver = append(out.RidesOver, lower)
@@ -370,6 +408,7 @@ type importJSON struct {
 
 type ambiguousJSON struct {
 	Error      string   `json:"error"`
+	Code       string   `json:"code"`
 	Candidates []string `json:"candidates"`
 }
 
@@ -377,7 +416,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	in, err := readImportRequest(r.Header.Get("Content-Type"), http.MaxBytesReader(w, r.Body, MaxBodyBytes))
 	if err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body larger than %d bytes", MaxBodyBytes))
+			writeTooLarge(w)
 			return
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -437,6 +476,17 @@ const (
 	codeHostMismatch = "host_mismatch"
 	codeHostNotTaken = "host_not_taken"
 )
+
+// codeImporterNeeded is the error code of a 409 from POST /imports for an
+// input that several importers recognise equally well, so that a client
+// can ask the user to choose one of the candidates and post the input again
+// with it as format.
+const codeImporterNeeded = "importer_needed"
+
+// codePreviewOutdated marks a 409 from confirming an import whose preview
+// no longer matches what it would change, so that a client can tell the
+// user to review a fresh preview.
+const codePreviewOutdated = "preview_outdated"
 
 func hostErrorCode(err error) (string, bool) {
 	switch {
@@ -573,7 +623,7 @@ func (s *Server) pickImporter(w http.ResponseWriter, format string, input []byte
 	}
 	m, err := s.importers.Detect(input)
 	if amb, ok := errors.AsType[*importer.AmbiguousError](err); ok {
-		writeJSON(w, http.StatusConflict, ambiguousJSON{Error: err.Error() + "; name one with the parameter format", Candidates: amb.Candidates})
+		writeJSON(w, http.StatusConflict, ambiguousJSON{Error: err.Error() + "; name one with the parameter format", Code: codeImporterNeeded, Candidates: amb.Candidates})
 		return nil, false
 	}
 	if err != nil {
@@ -614,7 +664,7 @@ func (s *Server) confirmImport(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, merge.ErrUnknownImport):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, merge.ErrPreviewOutdated):
-		writeError(w, http.StatusConflict, err.Error()+"; post the input again for a fresh preview")
+		writeJSON(w, http.StatusConflict, errorJSON{Error: err.Error() + "; post the input again for a fresh preview", Code: codePreviewOutdated})
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}
