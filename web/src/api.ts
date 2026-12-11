@@ -158,11 +158,48 @@ export function cancelDiscovery(id: string): Promise<Discovery> {
 
 export type Action = 'add' | 'change' | 'change-source' | 'remove';
 
+/** A value together with the importer, collector or person that supplied it. */
+export interface SourcedValue {
+  value: string;
+  source: string;
+}
+
+/** One attribute value an import sets, replaces or takes away. */
+export interface ValuePreview {
+  action: Action;
+  name: string;
+  state: State;
+  /** What the graph holds now; absent for add. */
+  old?: SourcedValue;
+  /** What the import sets; absent for remove. */
+  new?: SourcedValue;
+}
+
 export interface ElementPreview {
   action: Action;
+  /** Graph ID of the element. */
   id: string;
+  /** ID of the element in the imported input. */
+  from: string;
   type: string;
   layer: Layer;
+  /** Graph IDs of a link's ends; absent for nodes. */
+  a?: string;
+  b?: string;
+  values: ValuePreview[];
+}
+
+export interface RidesOverPreview {
+  action: Action;
+  upper: string;
+  lower: string;
+}
+
+/** What confirming an import would change; elements it leaves unchanged are left out. */
+export interface Preview {
+  nodes: ElementPreview[];
+  links: ElementPreview[];
+  ridesOver: RidesOverPreview[];
 }
 
 /** A pending import: what confirming it would change in the graph. */
@@ -170,7 +207,7 @@ export interface PendingImport {
   id: string;
   importer: string;
   source: string;
-  preview: { nodes: ElementPreview[]; links: ElementPreview[]; ridesOver: unknown[] };
+  preview: Preview;
 }
 
 export function fetchImport(id: string, signal?: AbortSignal): Promise<PendingImport> {

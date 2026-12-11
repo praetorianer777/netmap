@@ -25,7 +25,7 @@ type reimportInput struct {
 
 func (in reimportInput) String() string { return in.importer + "/" + in.file }
 
-func (in reimportInput) load(t *testing.T, source string) importer.Fragment {
+func (in reimportInput) load(t *testing.T, host string) importer.Fragment {
 	t.Helper()
 	imp, ok := importer.Default().Get(in.importer)
 	if !ok {
@@ -35,7 +35,7 @@ func (in reimportInput) load(t *testing.T, source string) importer.Fragment {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frag, err := imp.Import(data, source)
+	frag, err := importer.ImportFor(imp, data, host, host)
 	if err != nil {
 		t.Fatalf("Import %s: %v", in, err)
 	}

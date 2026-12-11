@@ -34,7 +34,7 @@ func TestPositionsSurviveImport(t *testing.T) {
 	}
 
 	var imp importJSON
-	c.do(http.MethodPost, "/imports?source=netplan:web01", readFile(t, "../importer/netplan/testdata/web01.yaml"), http.StatusCreated, &imp)
+	c.do(http.MethodPost, "/imports?source=netplan:web01&host=web01", readFile(t, "../importer/netplan/testdata/web01.yaml"), http.StatusCreated, &imp)
 	c.do(http.MethodPost, "/imports/"+imp.ID+"/confirm", "", http.StatusNoContent, nil)
 	c.do(http.MethodGet, "/positions", "", http.StatusOK, &got)
 	if !maps.Equal(got.Positions, want) {
