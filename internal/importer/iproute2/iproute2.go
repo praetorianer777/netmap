@@ -30,10 +30,13 @@
 // Left out as well: loopback addresses (127.0.0.0/8, ::1) and link-local
 // addresses (169.254.0.0/16, fe80::/10), because the same such address
 // recurs on many interfaces and hosts and the ip-address identity (vrf and
-// address) would merge them into one node; addresses of a member of a VRF
-// device, together with its rides-over to the VRF, because netmap has no
-// rule yet for naming the vrf of an address; and mtu, qdisc, group, altnames,
-// broadcast addresses, address lifetimes and the driver details of -d.
+// address) would merge them into one node; the rides-over of a member of a
+// VRF device to the VRF; and mtu, qdisc, group, altnames, broadcast
+// addresses, address lifetimes and the driver details of -d.
+//
+// An address gets the vrf "default", or, on an interface enslaved to a
+// Linux VRF device, the name of that device. Only output with -d tells a
+// VRF device by its kind; without it the address stays in "default".
 // A master or parent that the input does not list, such as a parent in
 // another network namespace, gets no rides-over relation.
 //
@@ -59,7 +62,8 @@ import (
 // Name is the name the importer registers under.
 const Name = "iproute2"
 
-// DefaultVRF is the vrf of every imported address.
+// DefaultVRF is the vrf of every imported address that is not on a member
+// of a VRF device.
 const DefaultVRF = "default"
 
 // detected is the confidence Detect gives iproute2 output: high, but below
@@ -275,6 +279,14 @@ func (b *builder) inVRF(l *link) bool {
 	return ok && m.infoKind() == "vrf"
 }
 
+// vrf returns the name of the VRF device l is enslaved to, or DefaultVRF.
+func (b *builder) vrf(l *link) string {
+	if b.inVRF(l) {
+		return l.Master
+	}
+	return DefaultVRF
+}
+
 func (b *builder) addInterface(l *link) error {
 	nodeID := graph.ID("interface:" + l.Ifname)
 	b.ifaceID[l.Ifname] = nodeID
@@ -299,9 +311,7 @@ func (b *builder) addInterface(l *link) error {
 		Attrs: attrs,
 	})
 
-	if b.inVRF(l) {
-		return nil
-	}
+	vrf := b.vrf(l)
 	for _, a := range l.AddrInfo {
 		if a.Family != "inet" && a.Family != "inet6" {
 			continue
@@ -327,7 +337,7 @@ func (b *builder) addInterface(l *link) error {
 		b.frag.Nodes = append(b.frag.Nodes, importer.NodeEntry{
 			Node: graph.Node{ID: addrID, Type: "ip-address", Layer: graph.L3},
 			Attrs: []graph.AttrValue{
-				b.value("vrf", DefaultVRF),
+				b.value("vrf", vrf),
 				b.value("address", addr.String()),
 				b.value("prefix", p.String()),
 			},
