@@ -134,6 +134,7 @@ func (p *Pending) Confirm(id string) error {
 	if !reflect.DeepEqual(plan, pi.plan) || !reflect.DeepEqual(plan.Preview(p.g), pi.seen) {
 		return fmt.Errorf("confirm import %q: %w", id, ErrPreviewOutdated)
 	}
+	plan.Source = pi.staged.Source
 	if err := Apply(p.g, plan); err != nil {
 		return fmt.Errorf("confirm import %q: %w", id, err)
 	}
