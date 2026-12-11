@@ -1,10 +1,7 @@
+import type { PendingImport } from "../api";
+
 /** A staged import, the answer of POST /api/v1/imports. */
-export interface StagedImport {
-	id: string;
-	importer: string;
-	source: string;
-	preview: { nodes: unknown[]; links: unknown[]; ridesOver: unknown[] };
-}
+export type StagedImport = PendingImport;
 
 /** What the user hands over: pasted text or an uploaded file. */
 export type ImportInput = { text: string } | { file: File };
