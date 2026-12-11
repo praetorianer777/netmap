@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Location } from "../api";
+import { locationLabel, type Location } from "../api";
 import { sites } from "./collapse";
 
 export interface SiteSwitchesProps {
@@ -43,11 +43,11 @@ export function SiteSwitches({
 			>
 				<input
 					type="checkbox"
-					aria-label={`Collapse site ${site.id}`}
+					aria-label={`Collapse site ${locationLabel(site)}`}
 					checked={collapsed.has(site.id)}
 					onChange={() => toggle(site.id)}
 				/>
-				{site.id}
+				{locationLabel(site)}
 			</label>
 		));
 	}

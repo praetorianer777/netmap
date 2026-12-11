@@ -42,7 +42,7 @@ export function useCollapsedSites(
 					width: NODE_WIDTH,
 					height: NODE_HEIGHT,
 					data: {
-						label: site,
+						label: view.labels.get(id) ?? site,
 						type: SITE_TYPE,
 						layer: "physical",
 						site,

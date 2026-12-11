@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
-import { fetchLocations, type Layer, type Location } from "../api";
+import {
+	fetchLocations,
+	type GraphNode,
+	type Layer,
+	type Location,
+} from "../api";
 import { LAYERS } from "./filter";
 import { LayerSwitches } from "./LayerSwitches";
+import { LocationPanel } from "./LocationPanel";
 import { SiteSwitches } from "./SiteSwitches";
 import { TopologyMap } from "./TopologyMap";
 
 const noLocations: Location[] = [];
 
 /**
- * The map with the layer and site switches beside it; all layers start
- * switched on and no site starts collapsed.
+ * The map with the layer and site switches and the location panel beside
+ * it; all layers start switched on and no site starts collapsed. Locations
+ * created and nodes placed in the panel show on the map at once.
  */
 export function LayeredMap() {
 	const [layers, setLayers] = useState<ReadonlySet<Layer>>(
@@ -18,6 +25,10 @@ export function LayeredMap() {
 	const [locations, setLocations] = useState<Location[] | Error>();
 	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
 		() => new Set(),
+	);
+	const [selected, setSelected] = useState<string>();
+	const [placements, setPlacements] = useState<ReadonlyMap<string, string>>(
+		() => new Map(),
 	);
 
 	useEffect(() => {
@@ -42,15 +53,36 @@ export function LayeredMap() {
 		[],
 	);
 
+	const created = useCallback(
+		(loc: Location) =>
+			setLocations((prev) => (Array.isArray(prev) ? [...prev, loc] : [loc])),
+		[],
+	);
+	const placed = useCallback(
+		(n: GraphNode) =>
+			setPlacements((prev) =>
+				n.location === undefined ? prev : new Map(prev).set(n.id, n.location),
+			),
+		[],
+	);
+
 	return (
 		<div className="flex h-full">
-			<aside className="w-44 shrink-0 border-r border-slate-200">
+			<aside className="w-56 shrink-0 overflow-y-auto border-r border-slate-200">
 				<LayerSwitches selected={layers} onChange={setLayers} />
 				<SiteSwitches
 					locations={locations}
 					collapsed={collapsed}
 					onChange={setCollapsed}
 				/>
+				{Array.isArray(locations) && (
+					<LocationPanel
+						locations={locations}
+						selectedNode={selected}
+						onCreated={created}
+						onPlaced={placed}
+					/>
+				)}
 			</aside>
 			<div className="min-w-0 flex-1">
 				<TopologyMap
@@ -58,6 +90,8 @@ export function LayeredMap() {
 					locations={Array.isArray(locations) ? locations : noLocations}
 					collapsedSites={collapsed}
 					onExpandSite={expand}
+					placements={placements}
+					onSelectNode={setSelected}
 				/>
 			</div>
 		</div>

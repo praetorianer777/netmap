@@ -26,12 +26,17 @@ const allLayers: ReadonlySet<Layer> = new Set(LAYERS);
 const noGraph: Graph = { nodes: [], links: [] };
 const noLocations: readonly Location[] = [];
 const noSites: ReadonlySet<string> = new Set();
+const noPlacements: ReadonlyMap<string, string> = new Map();
 
 export interface TopologyMapProps {
   layers?: ReadonlySet<Layer>;
   locations?: readonly Location[];
   collapsedSites?: ReadonlySet<string>;
   onExpandSite?: (siteId: string) => void;
+  /** Locations of nodes placed since the graph loaded, by node ID; they win over the loaded graph. */
+  placements?: ReadonlyMap<string, string>;
+  /** Called with the ID of the node the user selects, and with undefined when the selection ends or is no node. */
+  onSelectNode?: (nodeId: string | undefined) => void;
 }
 
 const keepPositions: OnNodeDrag<ElementNodeType> = (_event, _node, dragged) => {
@@ -46,7 +51,9 @@ const keepPositions: OnNodeDrag<ElementNodeType> = (_event, _node, dragged) => {
  * keep their place; a node off the layers that ends a shown link is drawn
  * muted. Each site in collapsedSites shows as one node, placed where its
  * members stand and never stored; double-clicking it asks onExpandSite to
- * expand it. Selecting a node or link highlights what it rides over. A
+ * expand it. Nodes in placements count as placed there when sites collapse.
+ * Selecting a node or link highlights what it rides over and tells
+ * onSelectNode which node, if any, is selected. A
  * large graph zoomed out is drawn on a canvas, where nodes keep their place
  * but are neither labelled nor draggable.
  */
@@ -55,12 +62,15 @@ export function TopologyMap({
   locations = noLocations,
   collapsedSites = noSites,
   onExpandSite,
+  placements = noPlacements,
+  onSelectNode,
 }: TopologyMapProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState<ElementNodeType>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | Error>('loading');
   const [graph, setGraph] = useState<Graph>();
-  const view = useMemo(() => collapse(graph ?? noGraph, locations, collapsedSites), [graph, locations, collapsedSites]);
+  const placed = useMemo(() => withPlacements(graph, placements), [graph, placements]);
+  const view = useMemo(() => collapse(placed ?? noGraph, locations, collapsedSites), [placed, locations, collapsedSites]);
   const sited = useCollapsedSites(view, edges, setNodes, onExpandSite);
   const visible = useMemo(
     () => collapsedVisible(visibleElements(graph ?? noGraph, layers), view),
@@ -82,10 +92,20 @@ export function TopologyMap({
     [overview, shown],
   );
   const pick = useRef<NodeAt>(undefined);
+  const isNode = (id: string | undefined) => (id !== undefined && graph?.nodes.some((n) => n.id === id) ? id : undefined);
   const paneClick = (event: MouseEvent) => {
     const id = overview ? pick.current?.(event.clientX, event.clientY) : undefined;
     if (id === undefined) shown.clear();
     else shown.select(event, { id });
+    onSelectNode?.(isNode(id));
+  };
+  const nodeClick = (event: MouseEvent, n: ElementNodeType) => {
+    shown.select(event, n);
+    onSelectNode?.(isNode(n.id));
+  };
+  const edgeClick = (event: MouseEvent, e: Edge) => {
+    shown.select(event, e);
+    onSelectNode?.(undefined);
   };
 
   useEffect(() => {
@@ -127,9 +147,9 @@ export function TopologyMap({
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
       onNodeDragStop={keepPositions}
-      onNodeClick={shown.select}
+      onNodeClick={nodeClick}
       onNodeDoubleClick={sited.onNodeDoubleClick}
-      onEdgeClick={shown.select}
+      onEdgeClick={edgeClick}
       onPaneClick={paneClick}
       nodesDraggable
       nodesConnectable={false}
@@ -148,4 +168,15 @@ export function TopologyMap({
       )}
     </ReactFlow>
   );
+}
+
+function withPlacements(graph: Graph | undefined, placements: ReadonlyMap<string, string>): Graph | undefined {
+  if (graph === undefined || placements.size === 0) return graph;
+  return {
+    ...graph,
+    nodes: graph.nodes.map((n) => {
+      const location = placements.get(n.id);
+      return location === undefined || location === n.location ? n : { ...n, location };
+    }),
+  };
 }
