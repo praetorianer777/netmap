@@ -35,11 +35,10 @@ type Change struct {
 	Kind    ChangeKind
 	Subject Subject
 	At      time.Time
-	// Source names the importer, collector or person that made the change.
-	// It is the value's source for a value. For a node or link it is the
-	// source its initial values share, and empty when they have none or
-	// differ. Rides-over relations, locations and placements record no
-	// source, so it is empty for them.
+	// Source names the importer, collector or person that made the change:
+	// the source the node, link, rides-over relation, location, placement
+	// or value was added or changed with. It is UnknownSource for those
+	// added before netmap recorded their source, and empty for removals.
 	Source string
 	// ID is the node or link for a node, link or value, the upper element
 	// for rides-over, the location for a location, and the node for a
@@ -74,15 +73,15 @@ func (g *Graph) Changes(from, to time.Time) []Change {
 		in := c.at.After(from) && !c.at.After(to)
 		switch c.kind {
 		case nodeAdded, linkAdded:
-			id, subject := c.node.ID, SubjectNode
+			id, subject, source := c.node.ID, SubjectNode, c.node.Source
 			if c.kind == linkAdded {
-				id, subject = c.link.ID, SubjectLink
+				id, subject, source = c.link.ID, SubjectLink, c.link.Source
 			}
 			if c.attrs != nil {
 				values[id] = maps.Clone(c.attrs)
 			}
 			if in {
-				out = append(out, Change{Kind: Added, Subject: subject, At: c.at, Source: sharedSource(c.attrs), ID: id})
+				out = append(out, Change{Kind: Added, Subject: subject, At: c.at, Source: source, ID: id})
 				out = append(out, initialValues(id, c.at, c.attrs)...)
 			}
 		case attrSet:
@@ -101,17 +100,17 @@ func (g *Graph) Changes(from, to time.Time) []Change {
 			}
 		case rideAdded:
 			if in {
-				out = append(out, Change{Kind: Added, Subject: SubjectRidesOver, At: c.at, ID: c.upper, Lower: c.lower})
+				out = append(out, Change{Kind: Added, Subject: SubjectRidesOver, At: c.at, Source: c.source, ID: c.upper, Lower: c.lower})
 			}
 		case locationAdded:
 			if in {
-				out = append(out, Change{Kind: Added, Subject: SubjectLocation, At: c.at, ID: c.location.ID})
+				out = append(out, Change{Kind: Added, Subject: SubjectLocation, At: c.at, Source: c.location.Source, ID: c.location.ID})
 			}
 		case nodePlaced:
 			old, had := placed[c.id]
 			placed[c.id] = c.place
 			if in {
-				ch := Change{Kind: Added, Subject: SubjectPlacement, At: c.at, ID: c.id, New: string(c.place)}
+				ch := Change{Kind: Added, Subject: SubjectPlacement, At: c.at, Source: c.source, ID: c.id, New: string(c.place)}
 				if had {
 					ch.Kind, ch.Old = Changed, string(old)
 				}
@@ -146,17 +145,6 @@ func (g *Graph) Changes(from, to time.Time) []Change {
 	}
 	slices.SortStableFunc(out, func(a, b Change) int { return a.At.Compare(b.At) })
 	return out
-}
-
-func sharedSource(attrs map[attrKey]Value) string {
-	var src string
-	for _, v := range attrs {
-		if src != "" && v.Source != src {
-			return ""
-		}
-		src = v.Source
-	}
-	return src
 }
 
 func initialValues(id ID, at time.Time, attrs map[attrKey]Value) []Change {

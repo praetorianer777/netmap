@@ -86,24 +86,24 @@ func TestHistorySurvivesRestart(t *testing.T) {
 	g := s.Graph()
 	g.SetClock(func() time.Time { return clock })
 
-	must(t, g.AddLocation(graph.Location{ID: "eu", Level: graph.Region}))
+	must(t, g.AddLocation(graph.Location{ID: "eu", Level: graph.Region, Source: "user:alice"}))
 	must(t, g.AddLocation(graph.Location{ID: "fra", Name: "Frankfurt", Level: graph.Site, Parent: "eu"}))
-	must(t, g.AddNode(graph.Node{ID: "sw1", Type: "switch", Layer: graph.Physical},
+	must(t, g.AddNode(graph.Node{ID: "sw1", Type: "switch", Layer: graph.Physical, Source: "collector:snmp"},
 		graph.AttrValue{Name: "hostname", State: graph.Observed, Value: "sw1", Source: "collector:snmp"},
 		graph.AttrValue{Name: "mtu", State: graph.Intended, Value: "1500", Source: "user:alice"}))
 	must(t, g.AddNode(graph.Node{ID: "sw2", Type: "switch", Layer: graph.Physical}))
-	must(t, g.Place("sw1", "eu"))
+	must(t, g.Place("sw1", "eu", "user:test"))
 
 	clock = ts[2]
-	must(t, g.AddLink(graph.Link{ID: "cable1", Type: "cable", Layer: graph.Physical, A: "sw1", B: "sw2"},
+	must(t, g.AddLink(graph.Link{ID: "cable1", Type: "cable", Layer: graph.Physical, A: "sw1", B: "sw2", Source: "collector:lldp"},
 		graph.AttrValue{Name: "length-m", State: graph.Intended, Value: "5", Source: "user:alice"}))
 	must(t, g.AddLink(graph.Link{ID: "tunnel", Type: "vxlan", Layer: graph.Overlay, A: "sw1", B: "sw2"}))
-	must(t, g.AddRidesOver("tunnel", "cable1"))
+	must(t, g.AddRidesOver("tunnel", "cable1", "user:test"))
 
 	clock = ts[3]
 	must(t, g.SetAttr("sw1", graph.Intended, "mtu", "9216", "user:bob"))
-	must(t, g.Place("sw1", "fra"))
-	must(t, g.Place("sw2", "fra"))
+	must(t, g.Place("sw1", "fra", "user:test"))
+	must(t, g.Place("sw2", "fra", "user:test"))
 
 	clock = ts[4]
 	must(t, g.RemoveRidesOver("tunnel", "cable1"))
@@ -257,8 +257,8 @@ func TestLocationWithoutNameOpens(t *testing.T) {
 	s := open(t, dir)
 	defer s.Close()
 	loc, ok := s.Graph().Location("eu")
-	if !ok || loc != (graph.Location{ID: "eu", Level: graph.Region}) {
-		t.Fatalf("location from a line without a name = %+v, %v; want region eu with an empty name", loc, ok)
+	if !ok || loc != (graph.Location{ID: "eu", Level: graph.Region, Source: graph.UnknownSource}) {
+		t.Fatalf("location from a line without a name = %+v, %v; want region eu with an empty name and an unknown source", loc, ok)
 	}
 }
 
