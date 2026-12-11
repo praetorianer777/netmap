@@ -110,6 +110,12 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 // web interface's files and /healthz hold nothing of the graph and answer
 // everyone, so that a browser can load the sign-in form.
 func newServer(live *types.Live, st *store.Store, signIn *auth.Auth) http.Handler {
+	h, _ := newServerAPI(live, st, signIn)
+	return h
+}
+
+// newServerAPI is newServer that also returns the API it serves.
+func newServerAPI(live *types.Live, st *store.Store, signIn *auth.Auth) (http.Handler, *api.Server) {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", web.Handler())
 	apiHandler := api.NewForGraph(st.Graph(), live, importer.Default(), st.Sync)
@@ -137,7 +143,7 @@ func newServer(live *types.Live, st *store.Store, signIn *auth.Auth) http.Handle
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		io.WriteString(w, "ok\n")
 	})
-	return mux
+	return mux, apiHandler
 }
 
 // run serves until ctx is cancelled, then shuts the server down gracefully.
@@ -177,7 +183,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		ln.Close()
 		return err
 	}
-	srv := &http.Server{Handler: newServer(live, st, signIn), ReadHeaderTimeout: 10 * time.Second}
+	handler, apiServer := newServerAPI(live, st, signIn)
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	fmt.Fprintf(out, "netmap listening on http://%s\n", ln.Addr())
 	if signIn != nil {
 		fmt.Fprintf(out, "netmap: other machines can reach %s; sign-in required, users in %s\n", ln.Addr(), filepath.Join(cfg.dataDir, auth.UsersFileName))
@@ -193,7 +200,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	watched := make(chan struct{})
 	go func() {
 		defer close(watched)
-		watchTypes(watchCtx, live, cfg.typesDir, types.DefaultPollInterval, out)
+		watchTypes(watchCtx, live, cfg.typesDir, types.DefaultPollInterval, apiServer.UndefinedTypes, out)
 	}()
 	defer func() {
 		stopWatch()
@@ -242,11 +249,21 @@ func openTypes(cfg config) (*types.Live, error) {
 	return live, nil
 }
 
-func watchTypes(ctx context.Context, live *types.Live, dir string, interval time.Duration, out io.Writer) {
+// watchTypes reloads the types of live from dir and reports each reload to
+// out, together with every element of the graph whose type the reloaded
+// types no longer define, as undefined returns them.
+func watchTypes(ctx context.Context, live *types.Live, dir string, interval time.Duration, undefined func() ([]graph.Node, []graph.Link), out io.Writer) {
 	live.Watch(ctx, types.WatchOptions{
 		Interval: interval,
 		OnReload: func(c types.Change) {
 			fmt.Fprintf(out, "netmap: types reloaded from %s: %v\n", dir, c)
+			nodes, links := undefined()
+			for _, n := range nodes {
+				fmt.Fprintf(out, "netmap: node %q has type %q, which is no longer defined\n", n.ID, n.Type)
+			}
+			for _, l := range links {
+				fmt.Fprintf(out, "netmap: link %q has type %q, which is no longer defined\n", l.ID, l.Type)
+			}
 		},
 		OnError: func(err error) {
 			fmt.Fprintf(out, "netmap: types in %s not reloaded, previous types stay in use: %v\n", dir, err)
