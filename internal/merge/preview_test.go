@@ -131,14 +131,14 @@ func TestImportPreview(t *testing.T) {
 	}
 	want := merge.Preview{
 		Nodes: []merge.ElementPreview{
-			{Action: merge.Change, ID: "i1", From: "f-eth0", Type: "interface", Layer: graph.Physical, Values: []merge.ValuePreview{
+			{Action: merge.Change, ID: "i1", From: "f-eth0", Type: "interface", Layer: graph.Physical, MatchedBy: []string{"mac"}, Values: []merge.ValuePreview{
 				{Action: merge.ChangeSource, Name: "name", State: graph.Intended, Old: old("eth0", sourceA), New: old("eth0", sourceB)},
 			}},
 			{Action: merge.Add, ID: "interface:M2", From: "f-eth1", Type: "interface", Layer: graph.Physical, Values: []merge.ValuePreview{
 				{Action: merge.Add, Name: "mac", State: graph.Observed, New: old("M2", sourceB)},
 				{Action: merge.Add, Name: "name", State: graph.Observed, New: old("eth1", sourceB)},
 			}},
-			{Action: merge.Change, ID: "r1", From: "f-router", Type: "router", Layer: graph.Physical, Values: []merge.ValuePreview{
+			{Action: merge.Change, ID: "r1", From: "f-router", Type: "router", Layer: graph.Physical, MatchedBy: []string{"serial"}, Values: []merge.ValuePreview{
 				{Action: merge.Change, Name: "hostname", State: graph.Intended, Old: old("core1", sourceA), New: old("core2", sourceB)},
 				{Action: merge.Add, Name: "os-version", State: graph.Observed, New: old("7.1", sourceB)},
 			}},

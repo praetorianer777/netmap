@@ -95,7 +95,7 @@ func snmpValue(t *testing.T, text, oidPrefix string) string {
 }
 
 func TestScrubKeepsRelationsAndRemovesRealValues(t *testing.T) {
-	req.Verifies(t, "NETMAP-R116")
+	req.Verifies(t, "NETMAP-R136")
 	out := filepath.Join(t.TempDir(), "out")
 	var report bytes.Buffer
 	if err := run("testdata/raw", out, &report); err != nil {

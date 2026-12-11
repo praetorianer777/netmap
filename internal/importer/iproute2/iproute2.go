@@ -31,11 +31,13 @@
 //
 // Left out as well: loopback addresses (127.0.0.0/8, ::1) and link-local
 // addresses (169.254.0.0/16, fe80::/10), because the same such address
-// recurs on many interfaces and hosts and the ip-address identity (vrf and
-// address) would merge them into one node; addresses of a member of a VRF
-// device, together with its rides-over to the VRF, because netmap has no
-// rule yet for naming the vrf of an address; and mtu, qdisc, group, altnames,
-// broadcast addresses, address lifetimes and the driver details of -d.
+// recurs on many interfaces and hosts and the ip-address identity
+// (network, vrf and address) would merge them into one node; addresses of
+// a member of a VRF device, together with its rides-over to the VRF,
+// because netmap has no rule yet for naming the vrf of an address; and
+// mtu, qdisc, group, altnames, broadcast addresses, address lifetimes and
+// the driver details of -d. Every address gets the network and vrf
+// "default", because the output names neither.
 // A master or parent that the input does not list, such as a parent in
 // another network namespace, gets no rides-over relation.
 //
@@ -63,6 +65,10 @@ const Name = "iproute2"
 
 // DefaultVRF is the vrf of every imported address.
 const DefaultVRF = "default"
+
+// DefaultNetwork is the network of every imported address, because the
+// output does not say which isolated network its host is in.
+const DefaultNetwork = "default"
 
 // detected is the confidence Detect gives iproute2 output: high, but below
 // Certain, because another JSON format could share the shape.
@@ -331,6 +337,7 @@ func (b *builder) addInterface(l *link) error {
 		b.frag.Nodes = append(b.frag.Nodes, importer.NodeEntry{
 			Node: graph.Node{ID: addrID, Type: "ip-address", Layer: graph.L3},
 			Attrs: []graph.AttrValue{
+				b.value("network", DefaultNetwork),
 				b.value("vrf", DefaultVRF),
 				b.value("address", addr.String()),
 				b.value("prefix", p.String()),
