@@ -21,7 +21,8 @@
 // Interfaces are named as the lldpd importer names them: by the port ID when
 // its subtype is interfaceName, otherwise by the port description, otherwise
 // by the port ID itself. A port ID of subtype macAddress also becomes the
-// interface's mac-address.
+// interface's mac-address, or its hardware-address when it is not 6 bytes
+// long (NETMAP-R125).
 //
 // Only LLDP-MIB (1.0.8802.1.1.2) is read; LLDP-V2-MIB is not.
 package snmplldp
@@ -31,6 +32,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -329,9 +331,13 @@ func (d *device) hostname() string {
 	return cmp.Or(d.sysName, d.remName, d.chassisID)
 }
 
+// managementAddress drops the zone of a link-local address the device was
+// polled through, such as eth0 in fe80::1%eth0: it names an interface of the
+// machine running the discovery, not of the device, and stays in the run's
+// seeds (NETMAP-R126).
 func (d *device) managementAddress() string {
 	if a, err := netip.ParseAddr(d.polled); err == nil {
-		return a.String()
+		return a.WithZone("").String()
 	}
 	return d.advert
 }
@@ -348,6 +354,14 @@ func (d *device) deviceType() string {
 		return "router"
 	}
 	return "server"
+}
+
+func hardwareAddressAttr(hw string) string {
+	addr, err := net.ParseMAC(hw)
+	if err != nil {
+		return importer.HardwareAddressAttr
+	}
+	return importer.HardwareAddressAttrFor(addr)
 }
 
 func (w *walker) value(name, v string) graph.AttrValue {
@@ -371,8 +385,8 @@ func (w *walker) fragment() importer.Fragment {
 			id := graph.ID(fmt.Sprintf("interface:%q:%q", host, name))
 			ifaceID[[2]string{host, name}] = id
 			attrs := []graph.AttrValue{w.value("device", host), w.value("name", name)}
-			if mac := d.macs[name]; mac != "" {
-				attrs = append(attrs, w.value("mac-address", mac))
+			if hw := d.macs[name]; hw != "" {
+				attrs = append(attrs, w.value(hardwareAddressAttr(hw), hw))
 			}
 			frag.Nodes = append(frag.Nodes, importer.NodeEntry{
 				Node:  graph.Node{ID: id, Type: "interface", Layer: graph.Physical},
