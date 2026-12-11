@@ -77,13 +77,14 @@ func NewLivePending(g *graph.Graph, live *types.Live) *Pending {
 
 // Stage computes how frag would merge into the graph and keeps the result
 // under a new ID, without changing the graph. source names where frag came
-// from. It returns the errors of Compute, and then stages nothing. Pending
+// from; what source reported before and frag no longer contains is removed
+// on Confirm (see ComputeFrom). It returns the errors of Compute, and then stages nothing. Pending
 // imports do not expire; each stays until it is confirmed or discarded.
 func (p *Pending) Stage(frag importer.Fragment, source string) (Staged, error) {
 	frag = cloneFragment(frag)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	plan, err := Compute(p.g, p.reg(), frag)
+	plan, err := ComputeFrom(p.g, p.reg(), frag, source)
 	if err != nil {
 		return Staged{}, err
 	}
@@ -129,7 +130,7 @@ func (p *Pending) Confirm(id string) error {
 		return fmt.Errorf("%w: %q", ErrUnknownImport, id)
 	}
 	delete(p.imports, id)
-	plan, err := Compute(p.g, p.reg(), pi.frag)
+	plan, err := ComputeFrom(p.g, p.reg(), pi.frag, pi.staged.Source)
 	if err != nil {
 		return fmt.Errorf("confirm import %q: %w: %w", id, ErrPreviewOutdated, err)
 	}

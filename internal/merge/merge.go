@@ -63,6 +63,13 @@ type Plan struct {
 	// the nodes, links and rides-over relations it adds, except for a node
 	// or link whose own Source is set.
 	Source string
+	// RemoveNodes, RemoveLinks and RemoveRidesOver list what the graph
+	// holds only because Source reported it and what the fragment no longer
+	// contains; Apply removes them. Compute leaves them empty; see
+	// ComputeFrom.
+	RemoveNodes     []graph.ID
+	RemoveLinks     []graph.ID
+	RemoveRidesOver []RidesOver
 }
 
 // NodeChange is a node that merging adds or changes.
@@ -100,14 +107,14 @@ type LinkChange struct {
 }
 
 // RidesOver is a rides-over relation between graph elements that merging
-// adds.
+// adds or removes.
 type RidesOver struct {
 	Upper, Lower graph.ID
 }
 
 // Empty reports whether applying p would change nothing.
 func (p Plan) Empty() bool {
-	return len(p.RidesOver) == 0 &&
+	return len(p.RidesOver) == 0 && len(p.RemoveNodes) == 0 && len(p.RemoveLinks) == 0 && len(p.RemoveRidesOver) == 0 &&
 		!slices.ContainsFunc(p.Nodes, func(c NodeChange) bool { return c.New || len(c.Attrs) > 0 }) &&
 		!slices.ContainsFunc(p.Links, func(c LinkChange) bool { return c.New || len(c.Attrs) > 0 })
 }
@@ -721,11 +728,12 @@ func NewID(typeName string, values ...string) graph.ID {
 // Apply makes the changes p lists in g: first the nodes, then the links,
 // then the rides-over relations, each in fragment order. A new element is
 // added with its values in one change; a matched one gets its values
-// through SetAttr.
+// through SetAttr. Then it removes what p removes: the rides-over
+// relations, then the links, then the nodes.
 //
 // p must come from Compute on g with no change to g in between. Apply
 // first checks that every element p adds is still absent and every element
-// p changes still present, and returns ErrStale without changing g if not.
+// p changes or removes still present, and returns ErrStale without changing g if not.
 // An error after that, which only a change to g since Compute can cause,
 // leaves the changes made so far in g, because the graph has no rollback;
 // the error names the step that failed.
@@ -737,6 +745,11 @@ func Apply(g *graph.Graph, p Plan) error {
 	}
 	for _, l := range p.Links {
 		if err := present(g, l.Link.ID, !l.New); err != nil {
+			return err
+		}
+	}
+	for _, id := range slices.Concat(p.RemoveNodes, p.RemoveLinks) {
+		if err := present(g, id, true); err != nil {
 			return err
 		}
 	}
@@ -757,6 +770,21 @@ func Apply(g *graph.Graph, p Plan) error {
 	for _, r := range p.RidesOver {
 		if err := g.AddRidesOver(r.Upper, r.Lower, p.Source); err != nil {
 			return fmt.Errorf("apply rides-over: %w", err)
+		}
+	}
+	for _, r := range p.RemoveRidesOver {
+		if err := g.RemoveRidesOver(r.Upper, r.Lower); err != nil {
+			return fmt.Errorf("apply removal: %w", err)
+		}
+	}
+	for _, id := range p.RemoveLinks {
+		if err := g.RemoveLink(id); err != nil {
+			return fmt.Errorf("apply removal: %w", err)
+		}
+	}
+	for _, id := range p.RemoveNodes {
+		if err := g.RemoveNode(id); err != nil {
+			return fmt.Errorf("apply removal: %w", err)
 		}
 	}
 	return nil

@@ -960,7 +960,7 @@
             "name": "source",
             "in": "query",
             "required": false,
-            "description": "Source recorded with every imported value. A form field source overrides it. Absent in both, it is importer:<format>:<host>:<kind>, derived from the importer, the host in lower case (- for an importer that takes none) and the kind of input, followed by :<network> when the import names a network other than default. The kind tells apart the outputs of ip -j link (link) and ip -j addr (addr, or addr4 and addr6 when only IPv4 or only IPv6 addresses are present); for netplan and ifupdown files it carries the file's base name, from the uploaded file or the field name, such as importer:netplan:web01:config/01-netcfg.yaml. A file name never makes the source on its own.",
+            "description": "Source recorded with every imported value. A form field source overrides it. Absent in both, it is importer:<format>:<host>:<kind>, derived from the importer, the host in lower case (- for an importer that takes none) and the kind of input, followed by :<network> when the import names a network other than default. The kind tells apart the outputs of ip -j link (link) and ip -j addr (addr, or addr4 and addr6 when only IPv4 or only IPv6 addresses are present); for netplan and ifupdown files it carries the file's base name, from the uploaded file or the field name, such as importer:netplan:web01:config/01-netcfg.yaml. A file name never makes the source on its own. Importing the same source again removes what it reported before and no longer reports.",
             "schema": {
               "type": "string"
             }
@@ -1657,7 +1657,7 @@
           "change-source",
           "remove"
         ],
-        "description": "What applying an import does to an element, value or relation."
+        "description": "What applying an import does to an element, value or relation. remove takes away an element or relation that only the import's source reported before and that the import no longer contains, together with the element's values."
       },
       "Types": {
         "type": "object",
@@ -2154,7 +2154,7 @@
           },
           "from": {
             "type": "string",
-            "description": "ID of the element in the imported input."
+            "description": "ID of the element in the imported input; empty for an element the import removes."
           },
           "type": {
             "type": "string"
