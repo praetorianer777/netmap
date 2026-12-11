@@ -47,6 +47,29 @@ definitions go into `./types`, or the folder named by `--types-dir` or
 
 `netmap --help` lists every flag; `netmap --version` prints the version.
 
+## Signing in
+
+On the loopback address netmap asks nobody to sign in: only the local
+machine can reach it. When it listens on an address other machines can
+reach, every request to the API needs a signed-in user, and netmap refuses
+to start until the data folder holds at least one. Add a user with
+
+```sh
+netmap user add --data-dir /var/lib/netmap alice
+```
+
+which asks for the password twice without showing it (at least 12
+characters; piped in, the first line of standard input is the password).
+Users are kept in `users.json` in the data folder, readable by its owner
+only, with their passwords hashed; a user added while netmap runs can sign
+in at once. The web interface then shows a sign-in form, and a session
+lasts 12 hours or until netmap restarts.
+
+netmap serves plain HTTP, so on the network the password and the session
+cookie travel unencrypted. Until netmap serves TLS itself, put it behind a
+reverse proxy that terminates TLS, and let netmap listen only where the
+proxy reaches it.
+
 ## Build from source
 
 Needs Go (the version in `go.mod`) and Node.js with npm.
