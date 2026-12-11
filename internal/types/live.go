@@ -122,6 +122,11 @@ func (l *Live) AttrCheck(typeName, attr string) (func(value string) error, bool)
 	return l.Registry().AttrCheck(typeName, attr)
 }
 
+// AttrEqual is Registry.AttrEqual of the registry in use.
+func (l *Live) AttrEqual(typeName, attr string) (func(a, b string) bool, bool) {
+	return l.Registry().AttrEqual(typeName, attr)
+}
+
 // Required is Registry.Required of the registry in use.
 func (l *Live) Required(typeName string) []string { return l.Registry().Required(typeName) }
 

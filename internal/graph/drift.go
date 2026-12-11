@@ -14,18 +14,45 @@ type Drift struct {
 	Observed Value
 }
 
+// DriftQuery narrows a drift list. Each field that is not empty keeps only
+// drift that matches one of its values; the fields combine with AND, so a
+// query with Layers l2 and l3 and Attrs mtu lists MTU drift of elements on
+// l2 or l3. The zero DriftQuery keeps all drift.
+type DriftQuery struct {
+	// Elements are the IDs of the nodes and links whose drift is listed.
+	Elements []ID
+	// Layers are the layers of the nodes and links whose drift is listed.
+	Layers []Layer
+	// Attrs are the names of the attributes whose drift is listed.
+	Attrs []string
+}
+
+func (q DriftQuery) keeps(id ID, layer Layer, name string) bool {
+	return (len(q.Elements) == 0 || slices.Contains(q.Elements, id)) &&
+		(len(q.Layers) == 0 || slices.Contains(q.Layers, layer)) &&
+		(len(q.Attrs) == 0 || slices.Contains(q.Attrs, name))
+}
+
 // Drift returns every attribute of every node and link that has both an
-// intended and an observed value whose Value strings differ, ordered by
-// element ID and then attribute name.
-func (g *Graph) Drift() []Drift {
+// intended and an observed value that do not denote the same value of the
+// attribute's value type (see Types.AttrEqual), ordered by element ID and
+// then attribute name. Values of an attribute the type does not declare
+// compare as exact strings.
+func (g *Graph) Drift() []Drift { return g.DriftOf(DriftQuery{}) }
+
+// DriftOf returns the drift Drift returns that q keeps, in the same order.
+// Elements, layers and attributes that q names but the graph does not
+// hold match nothing.
+func (g *Graph) DriftOf(q DriftQuery) []Drift {
 	var out []Drift
 	for id, attrs := range g.attrs {
+		layer := g.layerOf(id)
 		for k, want := range attrs {
-			if k.state != Intended {
+			if k.state != Intended || !q.keeps(id, layer, k.name) {
 				continue
 			}
 			got, ok := attrs[attrKey{k.name, Observed}]
-			if ok && got.Value != want.Value {
+			if ok && !g.sameValue(id, k.name, want.Value, got.Value) {
 				out = append(out, Drift{ID: id, Name: k.name, Intended: want, Observed: got})
 			}
 		}
@@ -34,4 +61,11 @@ func (g *Graph) Drift() []Drift {
 		return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Name, b.Name))
 	})
 	return out
+}
+
+func (g *Graph) layerOf(id ID) Layer {
+	if n, ok := g.nodes[id]; ok {
+		return n.Layer
+	}
+	return g.links[id].Layer
 }
