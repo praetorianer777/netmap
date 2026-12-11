@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { underlay, type RidesOverGraph } from './ridesOver';
+import { overlay, underlay, type RidesOverGraph } from './ridesOver';
 
 const graph: RidesOverGraph = {
   nodes: [
@@ -50,4 +50,22 @@ test('underlay terminates on cycles', () => {
 test('underlay ignores IDs missing from the graph', () => {
   expect(sorted(underlay({ nodes: [{ id: 'n', ridesOver: ['gone'] }], links: [] }, 'n'))).toEqual(['gone', 'n']);
   expect(sorted(underlay(graph, 'unknown'))).toEqual(['unknown']);
+});
+
+test('overlay follows rides-over backwards and adds link ends', () => {
+  expect(sorted(overlay(graph, 'cable1'))).toEqual(['a', 'b', 'c', 'cable1', 'tunnel', 'vlan']);
+  expect(sorted(overlay(graph, 'if'))).toEqual(['if', 'ip']);
+  expect(sorted(overlay(graph, 'other'))).toEqual(['b', 'c', 'other']);
+  expect(sorted(overlay(graph, 'unknown'))).toEqual(['unknown']);
+});
+
+test('overlay terminates on cycles', () => {
+  const cyclic: RidesOverGraph = {
+    nodes: [
+      { id: 'x', ridesOver: ['y'] },
+      { id: 'y', ridesOver: ['x'] },
+    ],
+    links: [],
+  };
+  expect(sorted(overlay(cyclic, 'x'))).toEqual(['x', 'y']);
 });
