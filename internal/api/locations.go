@@ -33,7 +33,7 @@ func (s *Server) postLocation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	loc := graph.Location{ID: s.newLocationID(name), Name: name, Level: in.Level, Parent: in.Parent}
+	loc := graph.Location{ID: s.newLocationID(name), Name: name, Level: in.Level, Parent: in.Parent, Source: s.person(r)}
 	err := s.g.AddLocation(loc)
 	s.mu.Unlock()
 	switch {
@@ -67,7 +67,7 @@ func (s *Server) putNodeLocation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	err := s.g.Place(id, in.Location)
+	err := s.g.Place(id, in.Location, s.person(r))
 	var out nodeJSON
 	if err == nil {
 		n, _ := s.g.Node(id)
@@ -87,6 +87,22 @@ func (s *Server) putNodeLocation(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, out)
 }
+
+// person returns the source of a change a person makes through r:
+// "user:" and the name of the signed-in user, or LocalUser when signing in
+// is off.
+func (s *Server) person(r *http.Request) string {
+	if s.auth != nil {
+		if name, ok := s.signedIn(r); ok {
+			return "user:" + name
+		}
+	}
+	return LocalUser
+}
+
+// LocalUser is the source of changes a person makes while signing in is
+// off, which happens only when netmap listens on the local machine.
+const LocalUser = "user:local"
 
 // saved calls save after a change to the graph. When save fails it answers
 // 500 and returns false: the change is then applied but not saved.
