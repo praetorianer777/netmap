@@ -121,8 +121,10 @@ func (p Plan) Empty() bool {
 // either state) equals a value the graph node holds (in either state). A
 // key counts only when the fragment node gives a value that is not empty
 // for each of its attributes; a partly given key matches nothing, and empty
-// values match nothing. Values are compared exactly. Links match the same
-// way among links, and a matched link must connect the nodes the fragment
+// values match nothing. Values compare by their value type, as drift
+// compares them (see types.ValueType.Equal), so "AA-BB-CC-00-11-22" and
+// "aa:bb:cc:00:11:22" are the same MAC address; the duplicate check within
+// the fragment compares the same way. Links match the same way among links, and a matched link must connect the nodes the fragment
 // link's ends merge into. A link whose type declares its ends (see
 // types.Type.Ends) also matches a graph link it equals with its ends in
 // the opposite order: then the values of each pair of end attributes are
@@ -234,15 +236,28 @@ func (c *computer) graphChassis(id graph.ID) []string {
 // not empty an element carries in either state.
 type identity map[string][]string
 
-// sharesKey reports whether a and b share a value for every attribute of
-// key, which needs both to carry the key completely.
-func (a identity) sharesKey(b identity, key []string) bool {
+// sharesKey reports whether a and b, identities of elements of type t,
+// share a value for every attribute of key, which needs both to carry the
+// key completely. Values compare by the Equal of the attribute's value
+// type, as drift compares them.
+func (c *computer) sharesKey(t types.Type, a, b identity, key []string) bool {
 	for _, k := range key {
-		if !slices.ContainsFunc(a[k], func(v string) bool { return slices.Contains(b[k], v) }) {
+		if !slices.ContainsFunc(a[k], func(v string) bool {
+			return slices.ContainsFunc(b[k], func(w string) bool { return c.equal(t, k, v, w) })
+		}) {
 			return false
 		}
 	}
 	return true
+}
+
+// equal reports whether x and y are the same value of the attribute attr
+// of t, compared by the attribute's value type.
+func (c *computer) equal(t types.Type, attr, x, y string) bool {
+	if eq, ok := c.reg.AttrEqual(t.Name, attr); ok {
+		return eq(x, y)
+	}
+	return x == y
 }
 
 // completeKey returns the first of keys that a carries a value for in
@@ -465,7 +480,7 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 		if c.chassisDiffer(t, p.chassis, chassis) {
 			continue
 		}
-		if slices.ContainsFunc(t.Identity, func(key []string) bool { return p.id.sharesKey(id, key) || p.id.sharesKey(rev, key) }) {
+		if slices.ContainsFunc(t.Identity, func(key []string) bool { return c.sharesKey(t, p.id, id, key) || c.sharesKey(t, p.id, rev, key) }) {
 			return "", nil, false, fmt.Errorf("fragment elements %q and %q of type %q: %w", p.from, from, t.Name, ErrDuplicateIdentity)
 		}
 	}
@@ -479,10 +494,10 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 			continue
 		}
 		gid := c.graphIdentity(cand, t)
-		by := sharedKeys(t, id, gid)
+		by := c.sharedKeys(t, id, gid)
 		swapped := false
 		if len(by) == 0 && rev != nil {
-			by = sharedKeys(t, rev, gid)
+			by = c.sharedKeys(t, rev, gid)
 			swapped = true
 		}
 		if len(by) == 0 {
@@ -519,10 +534,10 @@ func identityOf(t types.Type, attrs []graph.AttrValue) identity {
 
 // sharedKeys returns the indexes of the identity keys of t that a and b
 // share.
-func sharedKeys(t types.Type, a, b identity) []int {
+func (c *computer) sharedKeys(t types.Type, a, b identity) []int {
 	var by []int
 	for i, key := range t.Identity {
-		if a.sharesKey(b, key) {
+		if c.sharesKey(t, a, b, key) {
 			by = append(by, i)
 		}
 	}
@@ -631,7 +646,7 @@ func (c *computer) contradictions(t types.Type, id graph.ID, attrs []graph.AttrV
 	gid := c.graphIdentity(id, t)
 	var matched [][]string
 	for _, key := range t.Identity {
-		if fid.sharesKey(gid, key) {
+		if c.sharesKey(t, fid, gid, key) {
 			matched = append(matched, key)
 		}
 	}
@@ -643,7 +658,7 @@ func (c *computer) contradictions(t types.Type, id graph.ID, attrs []graph.AttrV
 		if a.Value == "" || !identityAttr(t, a.Name) || slices.ContainsFunc(matched, func(key []string) bool { return slices.Contains(key, a.Name) }) {
 			continue
 		}
-		if v, ok := c.g.Attr(id, a.State, a.Name); ok && v.Value != "" && v.Value != a.Value {
+		if v, ok := c.g.Attr(id, a.State, a.Name); ok && v.Value != "" && !c.equal(t, a.Name, v.Value, a.Value) {
 			out = append(out, a)
 		}
 	}
