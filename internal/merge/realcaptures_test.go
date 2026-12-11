@@ -179,13 +179,21 @@ func TestRealCapturesImport(t *testing.T) {
 		})
 	}
 
-	t.Run("lldp links hosts to switch ports", func(t *testing.T) {
-		switches := map[string]bool{}
+	t.Run("hosts that hear themselves appear once", func(t *testing.T) {
 		for _, n := range g.Nodes() {
 			name := l.value(n.ID, "hostname")
 			short, _, _ := strings.Cut(name, ".")
-			if _, self := hosts[short]; n.Type == "switch" && !self {
-				switches[name] = true
+			if id, ok := hosts[short]; ok && id != n.ID {
+				t.Errorf("%s %q repeats the server %s", n.Type, name, short)
+			}
+		}
+	})
+
+	t.Run("lldp links hosts to switch ports", func(t *testing.T) {
+		switches := map[string]bool{}
+		for _, n := range g.Nodes() {
+			if n.Type == "switch" {
+				switches[l.value(n.ID, "hostname")] = true
 			}
 		}
 		linked := map[string]bool{}
