@@ -13,4 +13,12 @@ types:
       - name: name
         description: Name of the Service in its namespace.
         required: true
+      - name: service-type
+        description: Type of the Service, one of ClusterIP, NodePort, LoadBalancer or ExternalName.
+      - name: cluster-ips
+        description: Addresses of the Service inside the cluster, separated by ", ".
+      - name: external-addresses
+        description: Addresses and host names the Service is reached by from outside the cluster, such as its load balancer's, separated by ", ".
+      - name: ports
+        description: Ports of the Service as kubectl prints them, such as 80/TCP or 443:30443/TCP with a node port, separated by ", ".
     identity: [cluster, namespace, name]
