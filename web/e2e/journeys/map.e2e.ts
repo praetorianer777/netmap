@@ -3,6 +3,7 @@ import {
 	expect,
 	importCapture,
 	mapNode,
+	mapNodeWith,
 	mapReady,
 	nodePosition,
 	test,
@@ -21,8 +22,13 @@ test("journey: switch layers, select a node, collapse a site and move a node", {
 	await mapReady(page);
 
 	const host = mapNode(page, "host-02");
-	const address = page.locator(
-		'.react-flow__node[data-id="ip-address:default/10.168.92.30"]',
+	const address = await mapNodeWith(
+		page,
+		request,
+		url,
+		"ip-address",
+		"address",
+		"10.168.92.30",
 	);
 	await expect(host).toBeVisible();
 	await expect(address).toBeVisible();
