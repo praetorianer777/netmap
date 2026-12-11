@@ -48,13 +48,19 @@ type attrKey struct {
 // ErrNoSource when source is empty, ErrUndeclaredAttribute when the type
 // of id does not declare name, or an error wrapping ErrInvalidValue and the
 // checker's error when value does not match the declared value type.
-// Intended and observed values are checked alike.
+// Intended and observed values are checked alike. An empty value counts as
+// missing, so SetAttr returns ErrMissingRequired when value is empty, the
+// type of id marks the attribute as required and the other state holds no
+// value that is not empty.
 func (g *Graph) SetAttr(id ID, state State, name, value, source string) error {
 	if !g.has(id) {
 		return fmt.Errorf("attribute %q: %w: %q", name, ErrUnknownElement, id)
 	}
 	if err := g.checkAttr(id, g.typeOf(id), AttrValue{name, state, value, source}); err != nil {
 		return err
+	}
+	if value == "" && g.soleRequiredValue(id, name, state) {
+		return fmt.Errorf("attribute %q of %q: %w: the value is empty and the attribute has no other", name, id, ErrMissingRequired)
 	}
 	v := Value{Value: value, Source: source, At: g.changeTime()}
 	g.commit(change{kind: attrSet, at: v.At, id: id, key: attrKey{name, state}, value: v})
@@ -89,7 +95,8 @@ func (g *Graph) checkAttr(id ID, typeName string, a AttrValue) error {
 }
 
 // initialAttrs checks the values given when id is added and that they
-// cover every attribute typeName requires, and returns them stamped with at.
+// cover every attribute typeName requires with a value that is not empty,
+// and returns them stamped with at.
 func (g *Graph) initialAttrs(id ID, typeName string, attrs []AttrValue, at time.Time) (map[attrKey]Value, error) {
 	out := make(map[attrKey]Value, len(attrs))
 	has := map[string]bool{}
@@ -102,7 +109,9 @@ func (g *Graph) initialAttrs(id ID, typeName string, attrs []AttrValue, at time.
 			return nil, fmt.Errorf("attribute %q of %q: %w: %s", a.Name, id, ErrDuplicateValue, a.State)
 		}
 		out[k] = Value{Value: a.Value, Source: a.Source, At: at}
-		has[a.Name] = true
+		if a.Value != "" {
+			has[a.Name] = true
+		}
 	}
 	for _, name := range g.types.Required(typeName) {
 		if !has[name] {
@@ -110,6 +119,20 @@ func (g *Graph) initialAttrs(id ID, typeName string, attrs []AttrValue, at time.
 		}
 	}
 	return out, nil
+}
+
+// soleRequiredValue reports whether the type of id marks the attribute name
+// as required and the value in the state other than state is missing or
+// empty, so that only the value in state can satisfy the requirement.
+func (g *Graph) soleRequiredValue(id ID, name string, state State) bool {
+	other := Intended
+	if state == Intended {
+		other = Observed
+	}
+	if v, ok := g.attrs[id][attrKey{name, other}]; ok && v.Value != "" {
+		return false
+	}
+	return slices.Contains(g.types.Required(g.typeOf(id)), name)
 }
 
 func (g *Graph) typeOf(id ID) string {
