@@ -35,8 +35,23 @@ type schema struct {
 	Enum                 []string           `json:"enum"`
 	Properties           map[string]*schema `json:"properties"`
 	Required             []string           `json:"required"`
-	AdditionalProperties *bool              `json:"additionalProperties"`
+	AdditionalProperties *additional        `json:"additionalProperties"`
 	Items                *schema            `json:"items"`
+}
+
+// additional is the value of additionalProperties: false, true, or the
+// schema every further property must match.
+type additional struct {
+	allowed bool
+	schema  *schema
+}
+
+func (a *additional) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, &a.allowed); err == nil {
+		return nil
+	}
+	a.allowed = true
+	return json.Unmarshal(b, &a.schema)
 }
 
 func openAPIDoc(t *testing.T) *document {
@@ -75,8 +90,11 @@ func (d *document) validate(t *testing.T, at string, s *schema, v any) {
 		for k, pv := range obj {
 			ps, ok := s.Properties[k]
 			if !ok {
-				if s.AdditionalProperties != nil && !*s.AdditionalProperties {
+				switch ap := s.AdditionalProperties; {
+				case ap != nil && !ap.allowed:
 					t.Errorf("%s: undocumented property %q", at, k)
+				case ap != nil && ap.schema != nil:
+					d.validate(t, at+"."+k, ap.schema, pv)
 				}
 				continue
 			}
@@ -99,6 +117,10 @@ func (d *document) validate(t *testing.T, at string, s *schema, v any) {
 		}
 		if len(s.Enum) > 0 && !slices.Contains(s.Enum, str) {
 			t.Errorf("%s: %q is not one of %v", at, str, s.Enum)
+		}
+	case "number":
+		if _, ok := v.(float64); !ok {
+			t.Errorf("%s: %v is not a number", at, v)
 		}
 	case "boolean":
 		if _, ok := v.(bool); !ok {

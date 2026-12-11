@@ -8,6 +8,7 @@ import {
   useNodesState,
   type Edge,
   type NodeTypes,
+  type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { fetchGraph, type Graph, type Layer, type Location } from '../api';
@@ -15,6 +16,7 @@ import { collapse, collapsedVisible } from './collapse';
 import { ElementNode, layerFill } from './ElementNode';
 import { LAYERS, showNode, visibleElements } from './filter';
 import { layout, type ElementNode as ElementNodeType } from './layout';
+import { fetchPositions, placeStored, savePositions } from './positions';
 import { useCollapsedSites } from './useCollapsedSites';
 import { useUnderlayHighlight } from './useUnderlayHighlight';
 
@@ -31,14 +33,19 @@ export interface TopologyMapProps {
   onExpandSite?: (siteId: string) => void;
 }
 
+const keepPositions: OnNodeDrag<ElementNodeType> = (_event, _node, dragged) => {
+  savePositions(dragged.filter((n) => n.data.site === undefined)).catch((err: unknown) => console.error('The new node positions could not be stored:', err));
+};
+
 /**
  * The map of the network: every node and link of the graph, laid out once
- * when it loads. Users pan, zoom and drag nodes; the new positions live only
- * in this view. Nodes and links off the given layers are hidden, not removed,
- * so the others keep their place; a node off the layers that ends a shown link
- * is drawn muted. Each site in collapsedSites shows as one node;
- * double-clicking it asks onExpandSite to expand it. Selecting a node or link
- * highlights what it rides over.
+ * when it loads. Users pan, zoom and drag nodes; a dragged node's position is
+ * stored on the server and wins over the layout whenever the map loads again.
+ * Nodes and links off the given layers are hidden, not removed, so the others
+ * keep their place; a node off the layers that ends a shown link is drawn
+ * muted. Each site in collapsedSites shows as one node, placed where its
+ * members stand and never stored; double-clicking it asks onExpandSite to
+ * expand it. Selecting a node or link highlights what it rides over.
  */
 export function TopologyMap({
   layers = allLayers,
@@ -65,10 +72,11 @@ export function TopologyMap({
 
   useEffect(() => {
     const ctl = new AbortController();
-    fetchGraph(ctl.signal)
-      .then((g) => {
+    Promise.all([fetchGraph(ctl.signal), fetchPositions(ctl.signal)])
+      .then(async ([g, stored]) => {
         setGraph(g);
-        return layout(g);
+        const laid = await layout(g);
+        return { ...laid, nodes: placeStored(laid.nodes, stored) };
       })
       .then((g) => {
         setNodes(g.nodes);
@@ -100,6 +108,7 @@ export function TopologyMap({
       nodeTypes={nodeTypes}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
+      onNodeDragStop={keepPositions}
       onNodeClick={shown.select}
       onNodeDoubleClick={sited.onNodeDoubleClick}
       onEdgeClick={shown.select}
