@@ -1,7 +1,9 @@
 // Package merge merges an imported fragment into the graph. A fragment
 // element that matches an element of the same type already in the graph on
 // one of the type's identity keys merges into it; every other element
-// becomes a new one.
+// becomes a new one. As an exception, two elements whose chassis-id values
+// both exist and differ never merge, whatever key they share, so devices
+// left with the same hostname stay apart (NETMAP-R129).
 //
 // Merging happens in two steps so that the changes can be shown before they
 // are made: Compute works out a Plan without touching the graph, Plan.Preview
@@ -192,8 +194,40 @@ type computer struct {
 }
 
 type planned struct {
-	from graph.ID
-	id   identity
+	from    graph.ID
+	id      identity
+	chassis []string
+}
+
+// chassisAttr is the attribute whose values keep two elements apart when
+// both carry one and they differ, even when an identity key matches
+// (NETMAP-R129). It is not an identity key itself: a matching chassis ID
+// alone merges nothing.
+const chassisAttr = "chassis-id"
+
+// chassisDiffer reports whether a and b, chassis IDs of elements of type
+// t, are both given and share no value.
+func (c *computer) chassisDiffer(t types.Type, a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	eq, ok := c.reg.AttrEqual(t.Name, chassisAttr)
+	if !ok {
+		return false
+	}
+	return !slices.ContainsFunc(a, func(v string) bool {
+		return slices.ContainsFunc(b, func(w string) bool { return eq(v, w) })
+	})
+}
+
+func (c *computer) graphChassis(id graph.ID) []string {
+	var out []string
+	for _, s := range []graph.State{graph.Intended, graph.Observed} {
+		if v, ok := c.g.Attr(id, s, chassisAttr); ok && v.Value != "" {
+			out = append(out, v.Value)
+		}
+	}
+	return out
 }
 
 // identity holds, per attribute of any identity key, the values that are
@@ -412,6 +446,12 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 	if len(t.Ends) > 0 {
 		rev = identityOf(t, mirrored(t.Ends, attrs))
 	}
+	var chassis []string
+	for _, a := range attrs {
+		if a.Value != "" && a.Name == chassisAttr {
+			chassis = append(chassis, a.Value)
+		}
+	}
 	if _, ok := id.completeKey(t.Identity); !ok {
 		var missing []string
 		for _, k := range t.Identity[0] {
@@ -422,16 +462,22 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 		return "", nil, false, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrNoIdentity, strings.Join(missing, ", "))
 	}
 	for _, p := range c.planned[t.Name] {
+		if c.chassisDiffer(t, p.chassis, chassis) {
+			continue
+		}
 		if slices.ContainsFunc(t.Identity, func(key []string) bool { return p.id.sharesKey(id, key) || p.id.sharesKey(rev, key) }) {
 			return "", nil, false, fmt.Errorf("fragment elements %q and %q of type %q: %w", p.from, from, t.Name, ErrDuplicateIdentity)
 		}
 	}
-	c.planned[t.Name] = append(c.planned[t.Name], planned{from, id})
+	c.planned[t.Name] = append(c.planned[t.Name], planned{from, id, chassis})
 	var matches []graph.ID
 	// common holds the indexes of the keys that matched every candidate
 	// so far, to tell plain ambiguity from keys that disagree.
 	var common []int
 	for _, cand := range candidates {
+		if c.chassisDiffer(t, chassis, c.graphChassis(cand)) {
+			continue
+		}
 		gid := c.graphIdentity(cand, t)
 		by := sharedKeys(t, id, gid)
 		swapped := false
