@@ -1,0 +1,67 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check the tag is a version
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || {
+            echo "::error::tag $TAG is not a version such as v0.1.0"
+            exit 1
+          }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Test web interface
+        working-directory: web
+        run: npm test
+      - name: Build web interface
+        working-directory: web
+        run: npm run build
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        env:
+          NETMAP_REQUIRE_WEB_BUILD: '1'
+        run: go test -race ./...
+      - name: Build Linux executables
+        run: scripts/build-release.sh "$TAG" "$RUNNER_TEMP/release"
+      - name: Check the executable reports the version
+        run: |
+          got=$("$RUNNER_TEMP/release/netmap-linux-amd64" --version)
+          echo "$got"
+          [[ $got == "netmap $TAG"* ]]
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=()
+          if [[ $TAG == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" \
+            "$RUNNER_TEMP/release/netmap-linux-amd64" \
+            "$RUNNER_TEMP/release/netmap-linux-arm64" \
+            "$RUNNER_TEMP/release/SHA256SUMS" \
+            --title "netmap $TAG" --generate-notes --verify-tag "${prerelease[@]}"

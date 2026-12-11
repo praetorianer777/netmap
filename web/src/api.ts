@@ -1,4 +1,4 @@
-/** Shapes and calls of /api/v1/graph, /api/v1/locations and node placements, as described in internal/api/openapi.json. */
+/** Shapes and calls of the netmap HTTP API under /api/v1 that the web interface uses, as described in internal/api/openapi.json. */
 
 export type Layer = 'optical' | 'physical' | 'l2' | 'l3' | 'overlay' | 'cloud';
 
@@ -144,4 +144,87 @@ export async function signIn(name: string, password: string): Promise<Session> {
 export async function signOut(): Promise<void> {
   const res = await fetch('/api/v1/session', { method: 'DELETE' });
   if (!res.ok && res.status !== 401) throw await failure('DELETE', '/api/v1/session', res);
+}
+
+export type DiscoveryState = 'running' | 'done' | 'failed' | 'cancelled';
+
+export interface DeviceError {
+  address: string;
+  error: string;
+}
+
+/** A discovery run as GET /api/v1/discoveries/{id} returns it; it never carries credentials. */
+export interface Discovery {
+  id: string;
+  state: DiscoveryState;
+  seeds: string[];
+  hopLimit: number;
+  snmpVersion: '2c' | '3';
+  startedAt: string;
+  finishedAt?: string;
+  devicesVisited: number;
+  devicesTotal: number;
+  errors: DeviceError[];
+  /** ID of the pending import the run staged; present only when it is done. */
+  import?: string;
+  /** Why the run failed; present only when it failed. */
+  error?: string;
+}
+
+/** Starts an SNMP v2c LLDP discovery from the seeds. */
+export function startDiscovery(seeds: string[], community: string, hopLimit?: number): Promise<Discovery> {
+  const body: { seeds: string[]; hopLimit?: number; snmp: { version: '2c'; community: string } } = {
+    seeds,
+    snmp: { version: '2c', community },
+  };
+  if (hopLimit !== undefined) body.hopLimit = hopLimit;
+  return send<Discovery>('POST', '/api/v1/discoveries', body);
+}
+
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(path, { signal, headers: { Accept: 'application/json' } });
+  if (!res.ok) throw await failure('GET', path, res);
+  return (await res.json()) as T;
+}
+
+export function fetchDiscovery(id: string, signal?: AbortSignal): Promise<Discovery> {
+  return get<Discovery>(`/api/v1/discoveries/${encodeURIComponent(id)}`, signal);
+}
+
+export function cancelDiscovery(id: string): Promise<Discovery> {
+  return send<Discovery>('DELETE', `/api/v1/discoveries/${encodeURIComponent(id)}`, undefined);
+}
+
+export type Action = 'add' | 'change' | 'change-source' | 'remove';
+
+export interface ElementPreview {
+  action: Action;
+  id: string;
+  type: string;
+  layer: Layer;
+}
+
+/** A pending import: what confirming it would change in the graph. */
+export interface PendingImport {
+  id: string;
+  importer: string;
+  source: string;
+  preview: { nodes: ElementPreview[]; links: ElementPreview[]; ridesOver: unknown[] };
+}
+
+export function fetchImport(id: string, signal?: AbortSignal): Promise<PendingImport> {
+  return get<PendingImport>(`/api/v1/imports/${encodeURIComponent(id)}`, signal);
+}
+
+async function act(method: string, path: string): Promise<void> {
+  const res = await fetch(path, { method, headers: { Accept: 'application/json' } });
+  if (!res.ok) throw await failure(method, path, res);
+}
+
+export function confirmImport(id: string): Promise<void> {
+  return act('POST', `/api/v1/imports/${encodeURIComponent(id)}/confirm`);
+}
+
+export function discardImport(id: string): Promise<void> {
+  return act('DELETE', `/api/v1/imports/${encodeURIComponent(id)}`);
 }
