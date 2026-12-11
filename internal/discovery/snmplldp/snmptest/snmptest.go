@@ -55,13 +55,31 @@ const (
 
 // Start binds one agent per loopback address, all on one UDP port,
 // because an LLDP management address carries no port and discovery uses one
-// port for every device. Linux routes all of 127.0.0.0/8 to loopback.
+// port for every device. Linux routes all of 127.0.0.0/8 to loopback. The
+// agents stop when t ends, and their errors fail t.
 func Start(t *testing.T, addrs []string) (uint16, []*Agent) {
 	t.Helper()
+	port, agents, err := Serve(addrs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, a := range agents {
+		t.Cleanup(func() {
+			for _, err := range a.Close() {
+				t.Errorf("agent %s: %v", addrs[i], err)
+			}
+		})
+	}
+	return port, agents
+}
+
+// Serve is Start for programs outside tests: it binds one agent per
+// address, all on one UDP port, and leaves stopping them to the caller.
+func Serve(addrs []string) (uint16, []*Agent, error) {
 	for range 20 {
 		first, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP(addrs[0])})
 		if err != nil {
-			t.Fatalf("listen on %s: %v", addrs[0], err)
+			return 0, nil, fmt.Errorf("listen on %s: %w", addrs[0], err)
 		}
 		port := first.LocalAddr().(*net.UDPAddr).Port
 		conns := []*net.UDPConn{first}
@@ -89,27 +107,32 @@ func Start(t *testing.T, addrs []string) (uint16, []*Agent) {
 				engineID:  fmt.Sprintf("\x80\x00\x1f\x88\x04sim%d", i),
 				done:      make(chan struct{}),
 			}
-			agents[i] = a
 			keys := a.usmWithoutKeys()
 			if err := keys.InitSecurityKeys(); err != nil {
-				t.Fatalf("derive USM keys: %v", err)
+				for _, c := range conns {
+					c.Close()
+				}
+				for _, started := range agents[:i] {
+					<-started.done
+				}
+				return 0, nil, fmt.Errorf("derive USM keys: %w", err)
 			}
 			a.authKey, a.privKey = keys.SecretKey, keys.PrivacyKey
+			agents[i] = a
 			go a.serve()
-			t.Cleanup(func() {
-				a.conn.Close()
-				<-a.done
-				a.mu.Lock()
-				defer a.mu.Unlock()
-				for _, err := range a.errs {
-					t.Errorf("agent %s: %v", addrs[i], err)
-				}
-			})
 		}
-		return uint16(port), agents
+		return uint16(port), agents, nil
 	}
-	t.Fatalf("no UDP port free on all of %v", addrs)
-	return 0, nil
+	return 0, nil, fmt.Errorf("no UDP port free on all of %v", addrs)
+}
+
+// Close stops the agent and returns the errors it met while serving.
+func (a *Agent) Close() []error {
+	a.conn.Close()
+	<-a.done
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.errs)
 }
 
 // Set replaces the variables the agent serves.
