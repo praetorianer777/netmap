@@ -71,7 +71,7 @@ export function TopologyMap({
   const [graph, setGraph] = useState<Graph>();
   const placed = useMemo(() => withPlacements(graph, placements), [graph, placements]);
   const view = useMemo(() => collapse(placed ?? noGraph, locations, collapsedSites), [placed, locations, collapsedSites]);
-  const sited = useCollapsedSites(view, edges, setNodes, onExpandSite);
+  const sited = useCollapsedSites(view, nodes, edges, setNodes, onExpandSite);
   const visible = useMemo(
     () => collapsedVisible(visibleElements(graph ?? noGraph, layers), view),
     [graph, layers, view],
