@@ -78,3 +78,32 @@ jobs:
             test.json
             web/vitest.json
             web/playwright.json
+
+  exciter:
+    needs: go
+    if: >-
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && (needs.go.result == 'success' || needs.go.result == 'failure')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: requirement-evidence
+          path: evidence
+      - name: Upload test results and requirement tags to Exciter
+        env:
+          EXCITER_URL: ${{ vars.EXCITER_URL }}
+          EXCITER_TOKEN: ${{ secrets.EXCITER_TOKEN }}
+        run: >-
+          go run ./scripts/exciter-upload -job go -out junit
+          -go evidence/test.json -vitest evidence/web/vitest.json -playwright evidence/web/playwright.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit
+          path: junit
+          if-no-files-found: ignore
