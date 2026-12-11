@@ -1,0 +1,465 @@
+{
+  "lldp": {
+    "interface": [
+      {
+        "nic0": {
+          "via": "LLDP",
+          "rid": "2",
+          "age": "0 day, 00:08:28",
+          "chassis": {
+            "host-01": {
+              "id": {
+                "type": "mac",
+                "value": "02:00:00:00:00:49"
+              },
+              "descr": "description 1",
+              "mgmt-ip": [
+                "10.168.92.238",
+                "fe80::ff:fe00:49"
+              ],
+              "capability": [
+                {
+                  "type": "Bridge",
+                  "enabled": true
+                },
+                {
+                  "type": "Router",
+                  "enabled": true
+                }
+              ]
+            }
+          },
+          "port": {
+            "id": {
+              "type": "local",
+              "value": "Port 2"
+            },
+            "descr": "description 54",
+            "ttl": "120"
+          },
+          "vlan": {
+            "vlan-id": "1",
+            "pvid": true
+          },
+          "lldp-med": {
+            "device-type": "Network Connectivity Device",
+            "capability": [
+              {
+                "type": "Capabilities",
+                "available": true
+              },
+              {
+                "type": "MDI/PSE",
+                "available": true
+              }
+            ],
+            "poe": {
+              "device-type": "PSE",
+              "source": "Primary Power Source",
+              "priority": "high",
+              "power": "25500"
+            }
+          }
+        }
+      },
+      {
+        "enp41s0": {
+          "via": "LLDP",
+          "rid": "2",
+          "age": "0 day, 00:08:48",
+          "chassis": {
+            "host-01": {
+              "id": {
+                "type": "mac",
+                "value": "02:00:00:00:00:49"
+              },
+              "descr": "description 1",
+              "mgmt-ip": [
+                "10.168.92.238",
+                "fe80::ff:fe00:49"
+              ],
+              "capability": [
+                {
+                  "type": "Bridge",
+                  "enabled": true
+                },
+                {
+                  "type": "Router",
+                  "enabled": true
+                }
+              ]
+            }
+          },
+          "port": {
+            "id": {
+              "type": "local",
+              "value": "Port 18"
+            },
+            "descr": "description 55",
+            "ttl": "120"
+          },
+          "vlan": {
+            "vlan-id": "1",
+            "pvid": true
+          },
+          "lldp-med": {
+            "device-type": "Network Connectivity Device",
+            "capability": [
+              {
+                "type": "Capabilities",
+                "available": true
+              },
+              {
+                "type": "MDI/PSE",
+                "available": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "fwpr179p0": {
+          "via": "LLDP",
+          "rid": "1",
+          "age": "0 day, 00:08:49",
+          "chassis": {
+            "host-04.example-2.net": {
+              "id": {
+                "type": "mac",
+                "value": "02:00:00:00:00:77"
+              },
+              "descr": "description 3",
+              "mgmt-ip": [
+                "10.168.92.32",
+                "fe80::ff:fe00:26"
+              ],
+              "mgmt-iface": [
+                "5",
+                "5"
+              ],
+              "capability": [
+                {
+                  "type": "Bridge",
+                  "enabled": true
+                },
+                {
+                  "type": "Router",
+                  "enabled": false
+                },
+                {
+                  "type": "Wlan",
+                  "enabled": false
+                },
+                {
+                  "type": "Station",
+                  "enabled": false
+                }
+              ]
+            }
+          },
+          "port": {
+            "id": {
+              "type": "mac",
+              "value": "02:00:00:00:00:79"
+            },
+            "descr": "description 56",
+            "ttl": "120",
+            "auto-negotiation": {
+              "supported": false,
+              "enabled": false,
+              "current": "10GbaseT - Four-pair Category 6A or better, full duplex mode only"
+            }
+          }
+        }
+      },
+      {
+        "fwln179i0": {
+          "via": "LLDP",
+          "rid": "1",
+          "age": "0 day, 00:08:49",
+          "chassis": {
+            "host-04.example-2.net": {
+              "id": {
+                "type": "mac",
+                "value": "02:00:00:00:00:77"
+              },
+              "descr": "description 3",
+              "mgmt-ip": [
+                "10.168.92.32",
+                "fe80::ff:fe00:26"
+              ],
+              "mgmt-iface": [
+                "5",
+                "5"
+              ],
+              "capability": [
+                {
+                  "type": "Bridge",
+                  "enabled": true
+                },
+                {
+                  "type": "Router",
+                  "enabled": false
+                },
+                {
+                  "type": "Wlan",
+                  "enabled": false
+                },
+                {
+                  "type": "Station",
+                  "enabled": false
+                }
+              ]
+            }
+          },
+          "port": {
+            "id": {
+              "type": "mac",
+              "value": "02:00:00:00:00:7a"
+            },
+            "descr": "description 57",
+            "ttl": "120",
+            "auto-negotiation": {
+              "supported": false,
+              "enabled": false,
+              "current": "10GbaseT - Four-pair Category 6A or better, full duplex mode only"
+            }
+          },
+          "vlan": {
+            "vlan-id": "1",
+            "pvid": true
+          }
+        }
+      },
+      {
+        "fwpr157p0": {
+          "via": "LLDP",
+          "rid": "1",
+          "age": "0 day, 00:08:49",
+          "chassis": {
+            "host-04.example-2.net": {
+              "id": {
+                "type": "mac",
+                "value": "02:00:00:00:00:77"
+              },
+              "descr": "description 3",
+              "mgmt-ip": [
+                "10.168.92.32",
+                "fe80::ff:fe00:26"
+              ],
+              "mgmt-iface": [
+                "5",
+                "5"
+              ],
+              "capability": [
+                {
+                  "type": "Bridge",
+                  "enabled": true
+                },
+                {
+                  "type": "Router",
+                  "enabled": false
+                },
+                {
+                  "type": "Wlan",
+                  "enabled": false
+                },
+                {
+                  "type": "Station",
+                  "enabled": false
+                }
+              ]
+            }
+          },
+          "port": {
+            "id": {
+              "type": "mac",
+              "value": "02:00:00:00:00:7c"
+            },
+            "descr": "description 58",
+            "ttl": "120",
+            "auto-negotiation": {
+              "supported": false,
+              "enabled": false,
+              "current": "10GbaseT - Four-pair Category 6A or better, full duplex mode only"
+            }
+          }
+        }
+      },
+      {
+        "fwln157i0": {
+          "via": "LLDP",
+          "rid": "1",
+          "age": "0 day, 00:08:49",
+          "chassis": {
+            "host-04.example-2.net": {
+              "id": {
+                "type": "mac",
+                "value": "02:00:00:00:00:77"
+              },
+              "descr": "description 3",
+              "mgmt-ip": [
+                "10.168.92.32",
+                "fe80::ff:fe00:26"
+              ],
+              "mgmt-iface": [
+                "5",
+                "5"
+              ],
+              "capability": [
+                {
+                  "type": "Bridge",
+                  "enabled": true
+                },
+                {
+                  "type": "Router",
+                  "enabled": false
+                },
+                {
+                  "type": "Wlan",
+                  "enabled": false
+                },
+                {
+                  "type": "Station",
+                  "enabled": false
+                }
+              ]
+            }
+          },
+          "port": {
+            "id": {
+              "type": "mac",
+              "value": "02:00:00:00:00:7d"
+            },
+            "descr": "description 59",
+            "ttl": "120",
+            "auto-negotiation": {
+              "supported": false,
+              "enabled": false,
+              "current": "10GbaseT - Four-pair Category 6A or better, full duplex mode only"
+            }
+          },
+          "vlan": {
+            "vlan-id": "1",
+            "pvid": true
+          }
+        }
+      },
+      {
+        "fwpr157p1": {
+          "via": "LLDP",
+          "rid": "1",
+          "age": "0 day, 00:08:49",
+          "chassis": {
+            "host-04.example-2.net": {
+              "id": {
+                "type": "mac",
+                "value": "02:00:00:00:00:77"
+              },
+              "descr": "description 3",
+              "mgmt-ip": [
+                "10.168.92.32",
+                "fe80::ff:fe00:26"
+              ],
+              "mgmt-iface": [
+                "5",
+                "5"
+              ],
+              "capability": [
+                {
+                  "type": "Bridge",
+                  "enabled": true
+                },
+                {
+                  "type": "Router",
+                  "enabled": false
+                },
+                {
+                  "type": "Wlan",
+                  "enabled": false
+                },
+                {
+                  "type": "Station",
+                  "enabled": false
+                }
+              ]
+            }
+          },
+          "port": {
+            "id": {
+              "type": "mac",
+              "value": "02:00:00:00:00:7f"
+            },
+            "descr": "description 60",
+            "ttl": "120",
+            "auto-negotiation": {
+              "supported": false,
+              "enabled": false,
+              "current": "10GbaseT - Four-pair Category 6A or better, full duplex mode only"
+            }
+          }
+        }
+      },
+      {
+        "fwln157i1": {
+          "via": "LLDP",
+          "rid": "1",
+          "age": "0 day, 00:08:49",
+          "chassis": {
+            "host-04.example-2.net": {
+              "id": {
+                "type": "mac",
+                "value": "02:00:00:00:00:77"
+              },
+              "descr": "description 3",
+              "mgmt-ip": [
+                "10.168.92.32",
+                "fe80::ff:fe00:26"
+              ],
+              "mgmt-iface": [
+                "5",
+                "5"
+              ],
+              "capability": [
+                {
+                  "type": "Bridge",
+                  "enabled": true
+                },
+                {
+                  "type": "Router",
+                  "enabled": false
+                },
+                {
+                  "type": "Wlan",
+                  "enabled": false
+                },
+                {
+                  "type": "Station",
+                  "enabled": false
+                }
+              ]
+            }
+          },
+          "port": {
+            "id": {
+              "type": "mac",
+              "value": "02:00:00:00:00:80"
+            },
+            "descr": "description 61",
+            "ttl": "120",
+            "auto-negotiation": {
+              "supported": false,
+              "enabled": false,
+              "current": "10GbaseT - Four-pair Category 6A or better, full duplex mode only"
+            }
+          },
+          "vlan": {
+            "vlan-id": "3",
+            "pvid": true,
+            "value": "vlan3"
+          }
+        }
+      }
+    ]
+  }
+}
