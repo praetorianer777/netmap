@@ -1,6 +1,7 @@
 // Package merge merges an imported fragment into the graph. A fragment
-// element whose type and identity key match an element already in the
-// graph merges into it; every other element becomes a new one.
+// element that matches an element of the same type already in the graph on
+// one of the type's identity keys merges into it; every other element
+// becomes a new one.
 //
 // Merging happens in two steps so that the changes can be shown before they
 // are made: Compute works out a Plan without touching the graph, Plan.Preview
@@ -25,11 +26,15 @@ var (
 	// ErrAmbiguous reports a fragment element whose identity matches more
 	// than one element of the graph.
 	ErrAmbiguous = errors.New("identity matches several elements")
+	// ErrKeysDisagree reports a fragment element whose identity keys match
+	// different elements of the graph, such as one switch by serial number
+	// and another by hostname. It wraps ErrAmbiguous.
+	ErrKeysDisagree = fmt.Errorf("identity keys point to different elements: %w", ErrAmbiguous)
 	// ErrDuplicateIdentity reports two elements of one fragment that have
 	// the same type and identity.
 	ErrDuplicateIdentity = errors.New("identity given twice in fragment")
-	// ErrNoIdentity reports a fragment element that carries no value for an
-	// attribute of its type's identity key.
+	// ErrNoIdentity reports a fragment element that lacks a value for at
+	// least one attribute of every identity key of its type.
 	ErrNoIdentity = errors.New("no value for identity attribute")
 	// ErrEndsDiffer reports a fragment link that matches a link of the
 	// graph whose ends are other nodes.
@@ -90,24 +95,31 @@ func (p Plan) Empty() bool {
 // Compute works out how frag merges into g, whose types reg defines,
 // without changing g.
 //
-// A fragment node matches a graph node of the same type when, for every
-// attribute of the type's identity key, a value the fragment gives (in
-// either state) equals a value the graph node holds (in either state).
-// Values are compared exactly. Links match the same way among links, and a
-// matched link must connect the nodes the fragment link's ends merge into.
+// A type has one or more identity keys (see types.Type.Identity). A
+// fragment node matches a graph node of the same type when, for every
+// attribute of at least one of those keys, a value the fragment gives (in
+// either state) equals a value the graph node holds (in either state). A
+// key counts only when the fragment node gives a value for each of its
+// attributes; a partly given key matches nothing. Values are compared
+// exactly. Links match the same way among links, and a matched link must
+// connect the nodes the fragment link's ends merge into.
 //
 // A fragment element that matches nothing becomes a new element whose ID
-// is derived from its type and identity values, such as "router:core1";
-// see NewID. For an identity attribute the fragment gives in both states,
-// the value listed first in the fragment is used.
+// is derived from its type and the values of the first identity key, in
+// the type's order, that the fragment gives completely, such as
+// "router:core1"; see NewID. The ID is fixed once the element exists, so
+// later imports that also know an earlier key do not rename it. For an
+// identity attribute the fragment gives in both states, the value listed
+// first in the fragment is used.
 //
 // Compute checks everything Apply would check: types, attribute names,
 // values, states and sources, required attributes of new elements, link
 // ends and rides-over cycles. It returns an error, and no plan, when a
 // check fails, when a fragment element matches more than one graph element
-// (ErrAmbiguous), when two fragment elements of one type share their
-// identity (ErrDuplicateIdentity), or when a fragment element lacks a value
-// for an identity attribute (ErrNoIdentity).
+// (ErrAmbiguous, or ErrKeysDisagree when no single key matches them all),
+// when two fragment elements of one type share the values of an identity
+// key (ErrDuplicateIdentity), or when a fragment element gives no identity
+// key completely (ErrNoIdentity).
 func Compute(g *graph.Graph, reg *types.Registry, frag importer.Fragment) (Plan, error) {
 	c := &computer{
 		g:       g,
@@ -151,17 +163,34 @@ type planned struct {
 	id   identity
 }
 
-// identity holds, per identity attribute, the values an element carries in
-// either state.
+// identity holds, per attribute of any identity key, the values an element
+// carries in either state.
 type identity map[string][]string
 
-func (a identity) shares(b identity) bool {
-	for k, vs := range a {
-		if !slices.ContainsFunc(vs, func(v string) bool { return slices.Contains(b[k], v) }) {
+// sharesKey reports whether a and b share a value for every attribute of
+// key, which needs both to carry the key completely.
+func (a identity) sharesKey(b identity, key []string) bool {
+	for _, k := range key {
+		if !slices.ContainsFunc(a[k], func(v string) bool { return slices.Contains(b[k], v) }) {
 			return false
 		}
 	}
 	return true
+}
+
+// completeKey returns the first of keys that a carries a value for in
+// every attribute.
+func (a identity) completeKey(keys [][]string) ([]string, bool) {
+	for _, key := range keys {
+		if !slices.ContainsFunc(key, func(k string) bool { return len(a[k]) == 0 }) {
+			return key, true
+		}
+	}
+	return nil, false
+}
+
+func identityAttr(t types.Type, name string) bool {
+	return slices.ContainsFunc(t.Identity, func(key []string) bool { return slices.Contains(key, name) })
 }
 
 func (c *computer) fragmentID(id graph.ID) error {
@@ -328,42 +357,70 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 	}
 	id := identity{}
 	for _, a := range attrs {
-		if slices.Contains(t.Identity, a.Name) {
+		if identityAttr(t, a.Name) {
 			id[a.Name] = append(id[a.Name], a.Value)
 		}
 	}
-	for _, k := range t.Identity {
-		if len(id[k]) == 0 {
-			return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %q", from, t.Name, ErrNoIdentity, k)
+	if _, ok := id.completeKey(t.Identity); !ok {
+		var missing []string
+		for _, k := range t.Identity[0] {
+			if len(id[k]) == 0 {
+				missing = append(missing, strconv.Quote(k))
+			}
 		}
+		return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrNoIdentity, strings.Join(missing, ", "))
 	}
 	for _, p := range c.planned[t.Name] {
-		if p.id.shares(id) {
+		if slices.ContainsFunc(t.Identity, func(key []string) bool { return p.id.sharesKey(id, key) }) {
 			return "", nil, fmt.Errorf("fragment elements %q and %q of type %q: %w", p.from, from, t.Name, ErrDuplicateIdentity)
 		}
 	}
 	c.planned[t.Name] = append(c.planned[t.Name], planned{from, id})
 	var matches []graph.ID
+	// common holds the indexes of the keys that matched every candidate
+	// so far, to tell plain ambiguity from keys that disagree.
+	var common []int
 	for _, cand := range candidates {
-		if id.shares(c.graphIdentity(cand, t.Identity)) {
-			matches = append(matches, cand)
+		gid := c.graphIdentity(cand, t)
+		var by []int
+		for i, key := range t.Identity {
+			if id.sharesKey(gid, key) {
+				by = append(by, i)
+			}
 		}
+		if len(by) == 0 {
+			continue
+		}
+		if len(matches) == 0 {
+			common = by
+		} else {
+			common = slices.DeleteFunc(common, func(i int) bool { return !slices.Contains(by, i) })
+		}
+		matches = append(matches, cand)
 	}
-	switch len(matches) {
-	case 0:
+	switch {
+	case len(matches) == 0:
 		return "", id, nil
-	case 1:
+	case len(matches) == 1:
 		return matches[0], id, nil
+	case len(common) == 0:
+		return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrKeysDisagree, quoteAll(matches))
 	}
 	return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrAmbiguous, quoteAll(matches))
 }
 
-func (c *computer) graphIdentity(id graph.ID, keys []string) identity {
+func (c *computer) graphIdentity(id graph.ID, t types.Type) identity {
 	out := identity{}
-	for _, k := range keys {
-		for _, s := range []graph.State{graph.Intended, graph.Observed} {
-			if v, ok := c.g.Attr(id, s, k); ok {
-				out[k] = append(out[k], v.Value)
+	for _, key := range t.Identity {
+		for _, k := range key {
+			if _, done := out[k]; done {
+				continue
+			}
+			out[k] = nil
+			for _, s := range []graph.State{graph.Intended, graph.Observed} {
+				if v, ok := c.g.Attr(id, s, k); ok {
+					out[k] = append(out[k], v.Value)
+				}
 			}
 		}
 	}
@@ -421,8 +478,9 @@ func (c *computer) changed(id graph.ID, attrs []graph.AttrValue) []graph.AttrVal
 }
 
 func (c *computer) newID(t types.Type, id identity) graph.ID {
-	values := make([]string, len(t.Identity))
-	for i, k := range t.Identity {
+	key, _ := id.completeKey(t.Identity)
+	values := make([]string, len(key))
+	for i, k := range key {
 		values[i] = id[k][0]
 	}
 	base := NewID(t.Name, values...)
@@ -441,8 +499,11 @@ func (c *computer) newID(t types.Type, id identity) graph.ID {
 }
 
 // NewID returns the ID Compute gives a new element of type typeName whose
-// identity attributes have the given values, in the order the type names
-// them: the type name, a colon and the values joined by slashes, each part
+// identity key has the given values, in the order the key names its
+// attributes. Compute uses the first key of the type that the element
+// gives completely, so a switch whose type has the keys [hostname] and
+// [serial] and that is first seen with a serial only gets an ID from its
+// serial. The ID is the type name, a colon and the values joined by slashes, each part
 // query-escaped, such as "router:core1" or
 // "ethernet-link:core1/eth0/core2/eth0". Escaping keeps colons and slashes
 // inside names from making two identities look alike. When that ID is

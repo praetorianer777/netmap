@@ -70,13 +70,18 @@ func TestBuiltinTypes(t *testing.T) {
 					t.Errorf("attribute %q has no description", a.Name)
 				}
 			}
-			for _, k := range typ.Identity {
-				a, ok := attrs[k]
-				switch {
-				case !ok:
-					t.Errorf("identity key %q is not declared", k)
-				case !a.Required:
-					t.Errorf("identity key %q is not required", k)
+			// Only the primary key must be required: a further key exists
+			// for sources that know other attributes, so its attributes
+			// may be missing from an element.
+			for i, key := range typ.Identity {
+				for _, k := range key {
+					a, ok := attrs[k]
+					switch {
+					case !ok:
+						t.Errorf("identity attribute %q is not declared", k)
+					case i == 0 && !a.Required:
+						t.Errorf("identity attribute %q of the first key is not required", k)
+					}
 				}
 			}
 		})
