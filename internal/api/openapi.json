@@ -181,6 +181,57 @@
         }
       }
     },
+    "/changes": {
+      "get": {
+        "operationId": "getChanges",
+        "summary": "Every change made to the graph between two points in time.",
+        "description": "Lists every node, link, rides-over relation, location, placement and attribute value added or changed after from and at or before to, so that applying them to the graph as of from gives the graph as of to. A value set several times is listed each time. A node or link added with values is listed first, followed by one added value for each of them. Changes are ordered by time and, at the same time, by the order they were made. The graph cannot remove anything yet, so no change has kind removed.",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "Start of the interval, RFC 3339, such as 2026-12-01T09:00:00Z. Changes made exactly at this time are not listed.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "End of the interval, RFC 3339. Changes made exactly at this time are listed. Must not be before from.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The changes in the interval, oldest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "from or to is missing or no RFC 3339 time, or from is after to.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/imports": {
       "post": {
         "operationId": "postImport",
@@ -1009,6 +1060,88 @@
           "action",
           "upper",
           "lower"
+        ]
+      },
+      "Changes": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            }
+          }
+        },
+        "required": [
+          "changes"
+        ]
+      },
+      "Change": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "One recorded change. Properties that do not apply to the subject are absent.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "added",
+              "changed",
+              "removed"
+            ],
+            "description": "What happened to the subject. A value or placement that replaces an earlier one is changed."
+          },
+          "subject": {
+            "type": "string",
+            "enum": [
+              "node",
+              "link",
+              "rides-over",
+              "value",
+              "location",
+              "placement"
+            ],
+            "description": "What changed. A placement puts a node into a location or moves it to another."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the graph recorded the change."
+          },
+          "source": {
+            "type": "string",
+            "description": "Importer, collector or person that made the change. For a value its source; for a node or link the source its initial values share, empty when they have none or differ; empty for rides-over relations, locations and placements, which record no source."
+          },
+          "id": {
+            "type": "string",
+            "description": "The node or link for a node, link or value; the upper element for rides-over; the location for a location; the node for a placement."
+          },
+          "lower": {
+            "type": "string",
+            "description": "For rides-over: the element id rides over."
+          },
+          "name": {
+            "type": "string",
+            "description": "For a value: the attribute name."
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "old": {
+            "type": "string",
+            "description": "The value, or for a placement the location, before the change. Absent when the subject was added."
+          },
+          "new": {
+            "type": "string",
+            "description": "The value, or for a placement the location, after the change."
+          }
+        },
+        "required": [
+          "kind",
+          "subject",
+          "at",
+          "source",
+          "id"
         ]
       }
     }
