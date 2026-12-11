@@ -401,7 +401,12 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if source == "" {
+	// A re-import removes what its source no longer reports, so imports of
+	// two hosts must not share the importer's default source.
+	switch {
+	case source == "" && host != "":
+		source = "importer:" + imp.Name() + ":" + host
+	case source == "":
 		source = "importer:" + imp.Name()
 	}
 	frag, err := importer.ImportFor(imp, in.input, source, host)

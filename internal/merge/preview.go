@@ -20,9 +20,9 @@ const (
 	Change Action = "change"
 	// ChangeSource keeps a value but records a different source for it.
 	ChangeSource Action = "change-source"
-	// Remove takes an element, a value or a relation away. A preview never
-	// holds it today, because merging an import only adds and replaces;
-	// removing on import needs a requirement of its own.
+	// Remove takes an element, a value or a relation away: an element or
+	// relation that only the import's source reported before and that the
+	// import no longer contains, together with the element's values.
 	Remove Action = "remove"
 )
 
@@ -37,12 +37,12 @@ type Preview struct {
 	RidesOver []RidesOverPreview `json:"ridesOver"`
 }
 
-// ElementPreview is a node or link that applying a plan adds (Add) or
-// whose values it changes (Change).
+// ElementPreview is a node or link that applying a plan adds (Add),
+// whose values it changes (Change) or that it removes (Remove).
 type ElementPreview struct {
 	Action Action   `json:"action"`
 	ID     graph.ID `json:"id"`
-	// From is the element's ID in the fragment.
+	// From is the element's ID in the fragment, empty for Remove.
 	From  graph.ID    `json:"from"`
 	Type  string      `json:"type"`
 	Layer graph.Layer `json:"layer"`
@@ -70,7 +70,8 @@ type SourcedValue struct {
 	Source string `json:"source"`
 }
 
-// RidesOverPreview is a rides-over relation that applying a plan adds.
+// RidesOverPreview is a rides-over relation that applying a plan adds or
+// removes.
 type RidesOverPreview struct {
 	Action Action   `json:"action"`
 	Upper  graph.ID `json:"upper"`
@@ -102,6 +103,21 @@ func (p Plan) Preview(g *graph.Graph) Preview {
 	}
 	for _, r := range p.RidesOver {
 		out.RidesOver = append(out.RidesOver, RidesOverPreview{Action: Add, Upper: r.Upper, Lower: r.Lower})
+	}
+	for _, id := range p.RemoveNodes {
+		if n, ok := g.Node(id); ok {
+			out.Nodes = append(out.Nodes, removed(g, id, n.Type, n.Layer))
+		}
+	}
+	for _, id := range p.RemoveLinks {
+		if l, ok := g.Link(id); ok {
+			e := removed(g, id, l.Type, l.Layer)
+			e.A, e.B = l.A, l.B
+			out.Links = append(out.Links, e)
+		}
+	}
+	for _, r := range p.RemoveRidesOver {
+		out.RidesOver = append(out.RidesOver, RidesOverPreview{Action: Remove, Upper: r.Upper, Lower: r.Lower})
 	}
 	byID := func(a, b ElementPreview) int { return cmp.Compare(a.ID, b.ID) }
 	slices.SortFunc(out.Nodes, byID)
@@ -136,6 +152,14 @@ func preview(g *graph.Graph, isNew bool, id graph.ID, attrs []graph.AttrValue) (
 		return cmp.Or(cmp.Compare(a.Name, b.Name), stateOrder(a.State)-stateOrder(b.State))
 	})
 	return e, isNew || len(e.Values) > 0
+}
+
+func removed(g *graph.Graph, id graph.ID, typ string, layer graph.Layer) ElementPreview {
+	e := ElementPreview{Action: Remove, ID: id, Type: typ, Layer: layer, Values: []ValuePreview{}}
+	for _, v := range g.Attrs(id) {
+		e.Values = append(e.Values, ValuePreview{Action: Remove, Name: v.Name, State: v.State, Old: &SourcedValue{v.Value.Value, v.Source}})
+	}
+	return e
 }
 
 func stateOrder(s graph.State) int {

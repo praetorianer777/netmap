@@ -290,9 +290,9 @@ func TestApplyOnlyAfterConfirm(t *testing.T) {
 		}
 		other, err := p.Stage(importer.Fragment{Nodes: []importer.NodeEntry{
 			{Node: graph.Node{ID: "f-r2", Type: "router", Layer: graph.Physical}, Attrs: []graph.AttrValue{
-				{Name: "serial", State: graph.Intended, Value: "S2", Source: sourceB},
+				{Name: "serial", State: graph.Intended, Value: "S2", Source: "importer:lldpd"},
 			}},
-		}}, sourceB)
+		}}, "importer:lldpd")
 		if err != nil {
 			t.Fatal(err)
 		}
