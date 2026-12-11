@@ -136,3 +136,52 @@ func TestPositionsConcurrentUse(t *testing.T) {
 		}
 	}
 }
+
+func TestDeletePositions(t *testing.T) {
+	req.Verifies(t, "NETMAP-R103")
+	s := newTestServer(t)
+	var saved map[graph.ID]Position
+	var fail error
+	s.KeepPositions(map[graph.ID]Position{"a": {1, 2}, "b": {3, 4}, "c": {5, 6}}, func(m map[graph.ID]Position) error {
+		if fail != nil {
+			return fail
+		}
+		saved = m
+		return nil
+	})
+	c := client{t: t, s: s, doc: openAPIDoc(t)}
+	get := func() map[graph.ID]Position {
+		var got positionsJSON
+		c.do(http.MethodGet, "/positions", "", http.StatusOK, &got)
+		return got.Positions
+	}
+
+	for _, query := range []string{"", "?all=false", "?all=1", "?all=true&node=a", "?node=", "?node=a&node="} {
+		c.do(http.MethodDelete, "/positions"+query, "", http.StatusBadRequest, nil)
+	}
+	if want := (map[graph.ID]Position{"a": {1, 2}, "b": {3, 4}, "c": {5, 6}}); !maps.Equal(get(), want) {
+		t.Fatalf("positions after refused deletes = %v, want %v", get(), want)
+	}
+
+	c.do(http.MethodDelete, "/positions?node=a&node=c&node=unknown", "", http.StatusNoContent, nil)
+	want := map[graph.ID]Position{"b": {3, 4}}
+	if !maps.Equal(get(), want) || !maps.Equal(saved, want) {
+		t.Errorf("after deleting a and c: positions %v, saved %v; want %v", get(), saved, want)
+	}
+
+	fail = errors.New("disk full")
+	var e errorJSON
+	c.do(http.MethodDelete, "/positions?all=true", "", http.StatusInternalServerError, &e)
+	if !strings.Contains(e.Error, "disk full") {
+		t.Errorf("DELETE with a failing save = %q, want it to say why", e.Error)
+	}
+	if !maps.Equal(get(), want) {
+		t.Errorf("positions after a failed delete = %v, want the saved %v", get(), want)
+	}
+
+	fail = nil
+	c.do(http.MethodDelete, "/positions?all=true", "", http.StatusNoContent, nil)
+	if got := get(); got == nil || len(got) != 0 || saved == nil || len(saved) != 0 {
+		t.Errorf("after deleting all: positions %v, saved %v; want both empty", got, saved)
+	}
+}
