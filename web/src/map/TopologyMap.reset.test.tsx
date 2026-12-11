@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Graph, GraphNode } from "../api";
+import { interactive } from "../test/flow";
 import { verifies } from "../test/req";
 import { layout } from "./layout";
 import type { Positions } from "./positions";
@@ -92,6 +93,7 @@ test("resetting the layout deletes saved positions and places the nodes automati
 
 	const selected = screen.getByRole("button", { name: "Reset selected" });
 	expect(selected).toBeDisabled();
+	await interactive(el("a"));
 	fireEvent.click(el("a"));
 	await waitFor(() => expect(selected).toBeEnabled());
 	fireEvent.click(selected);

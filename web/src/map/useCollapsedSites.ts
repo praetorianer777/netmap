@@ -21,12 +21,20 @@ export function useCollapsedSites(
 	setNodes: SetNodes,
 	onExpand?: (siteId: string) => void,
 ) {
-	const missing = useMemo(() => {
+	const stale = useMemo(() => {
 		const have = new Set(nodes.map((n) => n.id));
-		return [...view.sites.keys()].some((id) => !have.has(id));
+		return (
+			[...view.sites.keys()].some((id) => !have.has(id)) ||
+			nodes.some((n) => n.data.site !== undefined && !view.sites.has(n.id))
+		);
 	}, [nodes, view]);
 
+	// Runs again for every nodes that are still stale, not only when stale
+	// flips: this effect's update and a replacement of all nodes (a finished
+	// layout) can land in one render, which drops the site's node again while
+	// stale stays true.
 	useEffect(() => {
+		if (!stale) return;
 		setNodes((prev) => {
 			const kept = prev.filter(
 				(n) => n.data.site === undefined || view.sites.has(n.id),
@@ -62,7 +70,7 @@ export function useCollapsedSites(
 				? prev
 				: [...kept, ...added];
 		});
-	}, [view, setNodes, missing]);
+	}, [view, nodes, setNodes, stale]);
 
 	const shownEdges = useMemo(() => {
 		const links = new Map(view.links.map((l) => [l.id, l]));

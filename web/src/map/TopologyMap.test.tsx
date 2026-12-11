@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Graph, GraphNode } from '../api';
+import { interactive } from '../test/flow';
 import { verifies } from '../test/req';
 import { TopologyMap } from './TopologyMap';
 
@@ -90,6 +91,7 @@ test('map shows nodes and links and lets the user pan, zoom and move nodes', asy
 
   const el = container.querySelector<HTMLElement>('.react-flow__node[data-id="n1"]')!;
   const [x0, y0] = translate(el);
+  await interactive(el);
   await act(async () => drag(el, 40, 20));
   await waitFor(() => {
     const [x1, y1] = translate(el);
