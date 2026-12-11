@@ -57,13 +57,16 @@ async function apiError(res: Response, what: string): Promise<ApiError> {
 /**
  * Posts an input as a multipart form and returns the staged import. host is
  * sent only when it is not blank, and format, the name of the importer to
- * read the input with, only when given. Throws an ApiError when the API
+ * read the input with, only when given. network, the isolated network every
+ * IP address and subnet of the input belongs to, is sent only when it is not
+ * blank; the API uses "default" without one. Throws an ApiError when the API
  * refuses the input.
  */
 export async function stageImport(
 	input: ImportInput,
 	host?: string,
 	format?: string,
+	network?: string,
 ): Promise<StagedImport> {
 	const form = new FormData();
 	if ("file" in input) {
@@ -76,6 +79,9 @@ export async function stageImport(
 	}
 	if (format !== undefined && format !== "") {
 		form.append("format", format);
+	}
+	if (network !== undefined && network.trim() !== "") {
+		form.append("network", network.trim());
 	}
 	const res = await fetch(url, {
 		method: "POST",

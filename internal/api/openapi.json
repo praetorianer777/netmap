@@ -945,7 +945,7 @@
       "post": {
         "operationId": "postImport",
         "summary": "Read an input and stage it as a pending import.",
-        "description": "Reads one input and stages it as a pending import. The graph does not change: the response shows what confirming the import would change. The request body is read by its Content-Type. A multipart/form-data body uploads a file in the field file or carries pasted text in the field text; an application/x-www-form-urlencoded body carries pasted text in the field text. Such a form must carry exactly one of file and text, and the input must not be empty or blank. Any other Content-Type, or none, makes the whole body the input. The input is read in the format that format names, or in the format detected when format is absent. Some inputs do not name the host they describe, such as a netplan file or the output of ip -j addr, bpftool net -j or lldpctl -f json: for these, host must give the host's name, which becomes the host's identity in the graph. Without it the answer is 422 with the code host_needed and nothing is staged; ask the user for the name and post the input again with host. For the output of kubectl get -o json, host gives the name of the cluster instead. format, source and host may be given as form fields or as query parameters; a non-empty form field wins over the query parameter of the same name. The whole request body may hold at most 8 MiB (8388608 bytes).",
+        "description": "Reads one input and stages it as a pending import. The graph does not change: the response shows what confirming the import would change. The request body is read by its Content-Type. A multipart/form-data body uploads a file in the field file or carries pasted text in the field text; an application/x-www-form-urlencoded body carries pasted text in the field text. Such a form must carry exactly one of file and text, and the input must not be empty or blank. Any other Content-Type, or none, makes the whole body the input. The input is read in the format that format names, or in the format detected when format is absent. Some inputs do not name the host they describe, such as a netplan file or the output of ip -j addr, bpftool net -j or lldpctl -f json: for these, host must give the host's name, which becomes the host's identity in the graph. Without it the answer is 422 with the code host_needed and nothing is staged; ask the user for the name and post the input again with host. For the output of kubectl get -o json, host gives the name of the cluster instead. network names the isolated network, such as a site or a customer, that every IP address and subnet of the input belongs to; equal addresses of different networks stay apart. format, source, host and network may be given as form fields or as query parameters; a non-empty form field wins over the query parameter of the same name. The whole request body may hold at most 8 MiB (8388608 bytes).",
         "parameters": [
           {
             "name": "format",
@@ -970,6 +970,15 @@
             "in": "query",
             "required": false,
             "description": "Name of the host the input describes, for inputs that do not name it themselves (see the operation's description). It becomes the host's identity, such as the server's hostname. A form field host overrides it. Leading and trailing blanks are ignored; a blank host counts as absent.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "network",
+            "in": "query",
+            "required": false,
+            "description": "Isolated network, such as a site or a customer, that every IP address and subnet of the input belongs to. A form field network overrides it. Leading and trailing blanks are ignored; absent or blank in both: default.",
             "schema": {
               "type": "string"
             }
@@ -1010,6 +1019,10 @@
                   "host": {
                     "type": "string",
                     "description": "Name of the host the input describes; overrides the query parameter host."
+                  },
+                  "network": {
+                    "type": "string",
+                    "description": "Isolated network every IP address and subnet of the input belongs to; overrides the query parameter network."
                   }
                 }
               },
@@ -1038,6 +1051,10 @@
                   "host": {
                     "type": "string",
                     "description": "Name of the host the input describes; overrides the query parameter host."
+                  },
+                  "network": {
+                    "type": "string",
+                    "description": "Isolated network every IP address and subnet of the input belongs to; overrides the query parameter network."
                   }
                 },
                 "required": [
