@@ -1,0 +1,1 @@
+[{"id":17,"type":"xdp","name":"xdp_fake_fw","tag":"fedcba9876543210","gpl_compatible":true,"loaded_at":1700000000,"uid":0,"orphaned":false,"bytes_xlated":96,"jited":true,"bytes_jited":64,"bytes_memlock":4096,"map_ids":[3],"btf_id":5,"pids":[{"pid":4242,"comm":"fakefwd"}]}]
