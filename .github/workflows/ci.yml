@@ -20,6 +20,20 @@ jobs:
         if: steps.mod.outputs.present == 'true'
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Test web interface
+        working-directory: web
+        run: npm test
+      - name: Build web interface
+        working-directory: web
+        run: npm run build && test -s dist/app/index.html
       - name: Vet
         if: steps.mod.outputs.present == 'true'
         run: go vet ./...
@@ -38,7 +52,10 @@ jobs:
           done
       - name: Requirement evidence
         if: always() && steps.mod.outputs.present == 'true'
-        run: scripts/evidence.sh < test.json > requirement-evidence.json && cat requirement-evidence.json
+        run: |
+          web=()
+          [[ -f web/vitest.json ]] && web=(web/vitest.json)
+          scripts/evidence.sh "${web[@]}" < test.json > requirement-evidence.json && cat requirement-evidence.json
       - uses: actions/upload-artifact@v4
         if: always() && steps.mod.outputs.present == 'true'
         with:
@@ -46,3 +63,4 @@ jobs:
           path: |
             requirement-evidence.json
             test.json
+            web/vitest.json
