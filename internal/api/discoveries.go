@@ -107,6 +107,19 @@ type deviceErrorJSON struct {
 	Error   string `json:"error"`
 }
 
+// discoverySource is the source of a discovery from seeds: the same for
+// every run from the same seeds, in whatever order they come, and different
+// for other seeds, so that a run replaces what an earlier run from the same
+// seeds reported and nothing that a walk from elsewhere found.
+func discoverySource(seeds []string) string {
+	sorted := make([]string, len(seeds))
+	for i, s := range seeds {
+		sorted[i] = strings.ToLower(s)
+	}
+	slices.Sort(sorted)
+	return snmplldp.DefaultSource + ":" + strings.Join(slices.Compact(sorted), ",")
+}
+
 // config turns in into a discovery configuration, or explains why it
 // cannot be one.
 func (in discoveryIn) config() (snmplldp.Config, error) {
@@ -128,6 +141,7 @@ func (in discoveryIn) config() (snmplldp.Config, error) {
 	}
 	cfg := snmplldp.Config{
 		Seeds:    seeds,
+		Source:   discoverySource(seeds),
 		Port:     uint16(in.SNMP.Port),
 		Retries:  1,
 		HopLimit: hops,

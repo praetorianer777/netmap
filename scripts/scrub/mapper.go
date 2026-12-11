@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -151,7 +150,8 @@ type Mapper struct {
 	seenMAC          map[string]bool
 	hosts            map[string]bool
 	addrHost         map[netip.Addr]string
-	hostRe           *regexp.Regexp
+	domains          map[string]bool
+	nameLens         []int
 
 	trees     map[netip.Prefix]*tree
 	addrs     map[netip.Addr]netip.Addr
@@ -173,7 +173,7 @@ type Mapper struct {
 func newMapper() *Mapper {
 	return &Mapper{
 		seenV4: map[netip.Addr]bool{}, seenV6: map[netip.Addr]bool{}, seenMAC: map[string]bool{},
-		hosts: map[string]bool{}, addrHost: map[netip.Addr]string{}, trees: map[netip.Prefix]*tree{},
+		hosts: map[string]bool{}, domains: map[string]bool{}, addrHost: map[netip.Addr]string{}, trees: map[netip.Prefix]*tree{},
 		pubBlocks: map[netip.Prefix]netip.Addr{},
 		addrs:     map[netip.Addr]netip.Addr{}, addrOwner: map[netip.Addr]netip.Addr{},
 		iids: map[[8]byte][8]byte{}, macs: map[string][]byte{}, macOwner: map[string]string{},
@@ -520,8 +520,18 @@ func (m *Mapper) MapHost(s string) string {
 	if a, err := netip.ParseAddr(t); err == nil {
 		return m.MapAddr(a).String()
 	}
+	if m.domains[low] {
+		out := m.MapDomain(low)
+		if len(t) < len(s) {
+			out += "."
+		}
+		return out
+	}
 	label, domain, _ := strings.Cut(low, ".")
-	out := m.fake("host", label, format("host-%02d"))
+	out := label
+	if label != "*" {
+		out = m.fake("host", label, format("host-%02d"))
+	}
 	if domain != "" {
 		out += "." + m.MapDomain(domain)
 	}
@@ -555,57 +565,93 @@ func (m *Mapper) ShortHost(s string) string {
 
 func (m *Mapper) addHost(s string) {
 	s = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(s), "."))
-	if s == "" || s == "localhost" {
+	s = strings.TrimPrefix(s, "*.")
+	if s == "" || s == "localhost" || s == "*" {
 		return
 	}
 	if _, err := netip.ParseAddr(s); err == nil {
 		return
 	}
 	m.hosts[s] = true
-	if label, _, ok := strings.Cut(s, "."); ok {
+	if label, domain, ok := strings.Cut(s, "."); ok {
 		m.hosts[label] = true
+		if strings.Contains(domain, ".") {
+			m.domains[domain] = true
+		}
 	}
 }
 
 func (m *Mapper) isHost(s string) bool { return m.hosts[strings.ToLower(strings.TrimSuffix(s, "."))] }
 
-func (m *Mapper) buildHostRe() {
-	var hs []string
+// buildNameIndex prepares replaceHosts. Domains are only searched for when
+// they have two labels or more: a bare suffix such as lan or local is a
+// common word in other text.
+func (m *Mapper) buildNameIndex() {
+	lens := map[int]bool{}
 	for h := range m.hosts {
 		if len(h) >= 3 {
-			hs = append(hs, regexp.QuoteMeta(h))
+			lens[len(h)] = true
 		}
 	}
-	if len(hs) == 0 {
-		return
+	for d := range m.domains {
+		lens[len(d)] = true
 	}
-	sort.Slice(hs, func(i, j int) bool {
-		if len(hs[i]) != len(hs[j]) {
-			return len(hs[i]) > len(hs[j])
-		}
-		return hs[i] < hs[j]
-	})
-	m.hostRe = regexp.MustCompile(`(?i)` + strings.Join(hs, "|"))
+	m.nameLens = m.nameLens[:0]
+	for l := range lens {
+		m.nameLens = append(m.nameLens, l)
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(m.nameLens)))
 }
 
 func isAlnum(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
+// replaceHosts replaces every known host name and domain that stands as a
+// whole token in s, such as the node name inside an object name like
+// <node>-web. At each token start the longest known name wins, and a name
+// that does not end at a token boundary leaves room for a shorter one.
 func (m *Mapper) replaceHosts(s string) string {
-	if m.hostRe == nil {
+	if len(m.nameLens) == 0 {
 		return s
 	}
+	low := asciiLower(s)
 	var b strings.Builder
 	last := 0
-	for _, ix := range m.hostRe.FindAllStringIndex(s, -1) {
-		i, j := ix[0], ix[1]
-		if i > 0 && isAlnum(s[i-1]) || j < len(s) && isAlnum(s[j]) {
+	for i := 0; i < len(s); i++ {
+		if !isAlnum(s[i]) || i > 0 && isAlnum(s[i-1]) {
 			continue
 		}
-		b.WriteString(s[last:i])
-		b.WriteString(m.MapHost(s[i:j]))
-		last = j
+		for _, l := range m.nameLens {
+			j := i + l
+			if j > len(s) || j < len(s) && isAlnum(s[j]) {
+				continue
+			}
+			var r string
+			switch name := low[i:j]; {
+			case m.domains[name]:
+				r = m.MapDomain(name)
+			case len(name) >= 3 && m.hosts[name]:
+				r = m.MapHost(name)
+			default:
+				continue
+			}
+			b.WriteString(s[last:i])
+			b.WriteString(r)
+			last = j
+			i = j - 1
+			break
+		}
 	}
 	if last == 0 {
 		return s

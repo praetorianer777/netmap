@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/praetorianer777/netmap/internal/graph"
 )
 
 func TestTypesDirPrecedence(t *testing.T) {
@@ -80,12 +82,21 @@ func TestTypeReloadsLogged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var (
+		mu sync.Mutex
+		g  = graph.New(live)
+	)
+	undefined := func() ([]graph.Node, []graph.Link) {
+		mu.Lock()
+		defer mu.Unlock()
+		return g.UndefinedTypes()
+	}
 	var out syncBuffer
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		watchTypes(ctx, live, dir, 10*time.Millisecond, &out)
+		watchTypes(ctx, live, dir, 10*time.Millisecond, undefined, &out)
 	}()
 	defer func() { cancel(); <-done }()
 
@@ -111,6 +122,16 @@ func TestTypeReloadsLogged(t *testing.T) {
 
 	write("types:\n  - {name: sdwan-edge, kind: node, layer: overlay, attributes: [{name: id}], identity: [id]}\n")
 	waitFor("types reloaded from " + dir + ": added sdwan-edge")
+	mu.Lock()
+	err = g.AddNode(graph.Node{ID: "e1", Type: "sdwan-edge", Layer: graph.Overlay}, graph.AttrValue{Name: "id", State: graph.Intended, Value: "E1", Source: "user:alice"})
+	mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
 	write("types:\n  - {name: router, kind: node, layer: l3, attributes: [{name: id}], identity: [id]}\n")
 	waitFor(`not reloaded, previous types stay in use: x.yaml: type "router"`)
+	write("types:\n  - {name: sdwan-router, kind: node, layer: overlay, attributes: [{name: id}], identity: [id]}\n")
+	waitFor(`types reloaded from ` + dir + `: added sdwan-router; removed sdwan-edge
+netmap: node "e1" has type "sdwan-edge", which is no longer defined
+`)
 }

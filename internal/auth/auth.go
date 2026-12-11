@@ -6,6 +6,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -39,7 +42,10 @@ func (e *LimitError) Error() string {
 // Auth signs users of a data folder in and keeps their sessions in
 // memory, so that a restart signs everybody out. It reads the users file
 // on every sign-in, so a user added while netmap runs can sign in at once.
-// It is safe for concurrent use.
+// A session ends as soon as the users file no longer holds its user with
+// the password it signed in with, so that removing a user or changing a
+// password with another process takes effect at once. It is safe for
+// concurrent use.
 type Auth struct {
 	dir string
 	// Now is the clock; tests replace it before the first call.
@@ -53,10 +59,15 @@ type Auth struct {
 
 	dummyOnce sync.Once
 	dummy     string
+
+	cacheMu    sync.Mutex
+	cacheInfo  os.FileInfo
+	cacheUsers []user
 }
 
 type session struct {
 	name    string
+	hash    string
 	expires time.Time
 }
 
@@ -122,7 +133,7 @@ func (a *Auth) SignIn(name string, password []byte, client string) (string, time
 			delete(a.sessions, k)
 		}
 	}
-	a.sessions[sha256.Sum256([]byte(token))] = session{name, expires}
+	a.sessions[sha256.Sum256([]byte(token))] = session{name, hash, expires}
 	return token, expires, nil
 }
 
@@ -145,7 +156,46 @@ func (a *Auth) Session(token string) (string, bool) {
 		delete(a.sessions, key)
 		return "", false
 	}
+	a.mu.Unlock()
+	current, err := a.currentHash(s.name)
+	a.mu.Lock()
+	if err != nil || current != s.hash {
+		delete(a.sessions, key)
+		return "", false
+	}
 	return s.name, true
+}
+
+// currentHash returns the password hash the users file holds for name,
+// or "" when it holds no such user. The file is read again only when it
+// was replaced or changed since the last read, so that checking a session
+// costs a stat rather than a read.
+func (a *Auth) currentHash(name string) (string, error) {
+	fi, err := os.Stat(filepath.Join(a.dir, UsersFileName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	a.cacheMu.Lock()
+	defer a.cacheMu.Unlock()
+	c := a.cacheInfo
+	if c == nil || !os.SameFile(c, fi) || !c.ModTime().Equal(fi.ModTime()) || c.Size() != fi.Size() {
+		// Stat before read: a file replaced in between is read in its new
+		// form under the old info, and so read again on the next check.
+		users, err := readUsers(a.dir)
+		if err != nil {
+			return "", err
+		}
+		a.cacheInfo, a.cacheUsers = fi, users
+	}
+	for _, u := range a.cacheUsers {
+		if u.Name == name {
+			return u.Hash, nil
+		}
+	}
+	return "", nil
 }
 
 // SignOut ends the session of token, if there is one.

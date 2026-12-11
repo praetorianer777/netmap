@@ -28,8 +28,9 @@ import (
 //	{"v": 1, "users": [{"name": "alice", "hash": "$argon2id$v=19$m=19456,t=2,p=1$<salt>$<key>"}]}
 //
 // hash is the password's Argon2id key in the PHC string format. The file
-// is replaced as a whole when a user is added, so that it holds the old or
-// the new accounts after a crash, never a mix.
+// is replaced as a whole when a user is added, removed or given a new
+// password, so that it holds the old or the new accounts after a crash,
+// never a mix.
 const UsersFileName = "users.json"
 
 // UsersVersion is the users file format version this package writes.
@@ -47,6 +48,8 @@ const MaxNameLen = 64
 var (
 	// ErrUserExists reports a user name that is taken.
 	ErrUserExists = errors.New("user exists")
+	// ErrNoUser reports a user name the users file does not hold.
+	ErrNoUser = errors.New("no such user")
 	// ErrBadName reports a user name that is empty, too long or holds
 	// characters other than letters, digits and . _ - @.
 	ErrBadName = errors.New("a user name is 1 to 64 letters, digits and . _ - @")
@@ -111,6 +114,58 @@ func AddUser(dir, name string, password []byte) error {
 		return err
 	}
 	return writeUsers(dir, append(users, user{name, h}))
+}
+
+// RemoveUser removes the user name from the users file in dir. Sessions
+// of that user end at their next request.
+func RemoveUser(dir, name string) error {
+	users, err := readUsers(dir)
+	if err != nil {
+		return err
+	}
+	for i, u := range users {
+		if u.Name == name {
+			return writeUsers(dir, append(users[:i:i], users[i+1:]...))
+		}
+	}
+	return fmt.Errorf("%w: %s", ErrNoUser, name)
+}
+
+// SetPassword replaces the password of the user name in the users file in
+// dir. Sessions of that user end at their next request.
+func SetPassword(dir, name string, password []byte) error {
+	if len(password) < MinPasswordLen || len(password) > MaxPasswordLen {
+		return ErrBadPassword
+	}
+	users, err := readUsers(dir)
+	if err != nil {
+		return err
+	}
+	for i, u := range users {
+		if u.Name == name {
+			h, err := hashPassword(password)
+			if err != nil {
+				return err
+			}
+			users[i].Hash = h
+			return writeUsers(dir, users)
+		}
+	}
+	return fmt.Errorf("%w: %s", ErrNoUser, name)
+}
+
+// ListUsers returns the names in the users file in dir, in the order they
+// were added.
+func ListUsers(dir string) ([]string, error) {
+	users, err := readUsers(dir)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(users))
+	for i, u := range users {
+		names[i] = u.Name
+	}
+	return names, nil
 }
 
 // CountUsers returns how many users the users file in dir holds; a

@@ -38,6 +38,10 @@ const Name = "netplan"
 // sections give addresses without a routing table.
 const DefaultVRF = "default"
 
+// DefaultNetwork is the network of every imported address, because a
+// netplan file does not say which isolated network its host is in.
+const DefaultNetwork = "default"
+
 // detected is the confidence Detect gives a netplan file: high, but below
 // Certain, because another YAML format could share the shape.
 const detected importer.Confidence = 0.9
@@ -222,10 +226,11 @@ func (b *builder) addInterface(kind, id string, d device) error {
 		mac = d.Match.MACAddress
 	}
 	if mac != "" {
-		if _, err := net.ParseMAC(mac); err != nil {
+		hw, err := net.ParseMAC(mac)
+		if err != nil {
 			return fmt.Errorf("%w: interface %q: %w", ErrInvalid, id, err)
 		}
-		attrs = append(attrs, b.value("mac-address", mac))
+		attrs = append(attrs, b.value(importer.HardwareAddressAttrFor(hw), mac))
 	}
 	b.frag.Nodes = append(b.frag.Nodes, importer.NodeEntry{
 		Node:  graph.Node{ID: nodeID, Type: "interface", Layer: graph.Physical},
@@ -244,6 +249,7 @@ func (b *builder) addInterface(kind, id string, d device) error {
 		b.frag.Nodes = append(b.frag.Nodes, importer.NodeEntry{
 			Node: graph.Node{ID: addrID, Type: "ip-address", Layer: graph.L3},
 			Attrs: []graph.AttrValue{
+				b.value("network", DefaultNetwork),
 				b.value("vrf", DefaultVRF),
 				b.value("address", p.Addr().String()),
 				b.value("prefix", p.Masked().String()),
@@ -321,3 +327,6 @@ func (b *builder) reaches(from, to graph.ID) bool {
 	}
 	return false
 }
+
+// Kind returns "config": the importer reads netplan configuration only.
+func (Importer) Kind([]byte) string { return "config" }

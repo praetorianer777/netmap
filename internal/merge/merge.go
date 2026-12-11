@@ -1,7 +1,9 @@
 // Package merge merges an imported fragment into the graph. A fragment
 // element that matches an element of the same type already in the graph on
 // one of the type's identity keys merges into it; every other element
-// becomes a new one.
+// becomes a new one. As an exception, two elements whose chassis-id values
+// both exist and differ never merge, whatever key they share, so devices
+// left with the same hostname stay apart (NETMAP-R129).
 //
 // Merging happens in two steps so that the changes can be shown before they
 // are made: Compute works out a Plan without touching the graph, Plan.Preview
@@ -82,15 +84,26 @@ type NodeChange struct {
 	// a matched one. Values the matched node already holds with the same
 	// source are left out.
 	Attrs []graph.AttrValue
+	// MatchedBy names the attributes of the first identity key by which the
+	// fragment node matched Node; it is nil for a new node.
+	MatchedBy []string
+	// Contradicts lists the values of Attrs for an attribute of an identity
+	// key the node did not match by that replace a different value Node
+	// holds in the same state, such as another serial number for a switch
+	// matched by hostname and site. They hint that the fragment describes
+	// a replaced device or that a record is wrong.
+	Contradicts []graph.AttrValue
 }
 
 // LinkChange is a link that merging adds or changes. Its fields mean what
 // they mean in NodeChange; Link.A and Link.B are graph IDs.
 type LinkChange struct {
-	From  graph.ID
-	New   bool
-	Link  graph.Link
-	Attrs []graph.AttrValue
+	From        graph.ID
+	New         bool
+	Link        graph.Link
+	Attrs       []graph.AttrValue
+	MatchedBy   []string
+	Contradicts []graph.AttrValue
 }
 
 // RidesOver is a rides-over relation between graph elements that merging
@@ -115,9 +128,19 @@ func (p Plan) Empty() bool {
 // either state) equals a value the graph node holds (in either state). A
 // key counts only when the fragment node gives a value that is not empty
 // for each of its attributes; a partly given key matches nothing, and empty
-// values match nothing. Values are compared exactly. Links match the same
-// way among links, and a matched link must connect the nodes the fragment
-// link's ends merge into.
+// values match nothing. Values compare by their value type, as drift
+// compares them (see types.ValueType.Equal), so "AA-BB-CC-00-11-22" and
+// "aa:bb:cc:00:11:22" are the same MAC address; the duplicate check within
+// the fragment compares the same way. Links match the same way among links, and a matched link must connect the nodes the fragment
+// link's ends merge into. A link whose type declares its ends (see
+// types.Type.Ends) also matches a graph link it equals with its ends in
+// the opposite order: then the values of each pair of end attributes are
+// swapped before they are compared and stored, and the matched link must
+// connect the fragment link's end nodes the other way round. A link whose
+// type declares no ends, such as one identified by a circuit ID, matches
+// whichever way round it connects the matched link's nodes. Two links of
+// one fragment that are the same link given from either end are
+// duplicates.
 //
 // A fragment element that matches nothing becomes a new element whose ID
 // is derived from its type and the values of the first identity key, in
@@ -135,6 +158,12 @@ func (p Plan) Empty() bool {
 // when two fragment elements of one type share the values of an identity
 // key (ErrDuplicateIdentity), or when a fragment element gives no identity
 // key completely (ErrNoIdentity).
+//
+// A matched element may give a value for an attribute of another identity
+// key than the one it matched by that differs from the value the graph
+// holds in the same state. Compute does not refuse it but lists it in
+// Contradicts, so that the preview shows the contradiction before the
+// value is replaced.
 func Compute(g *graph.Graph, reg *types.Registry, frag importer.Fragment) (Plan, error) {
 	c := &computer{
 		g:       g,
@@ -174,23 +203,68 @@ type computer struct {
 }
 
 type planned struct {
-	from graph.ID
-	id   identity
+	from    graph.ID
+	id      identity
+	chassis []string
+}
+
+// chassisAttr is the attribute whose values keep two elements apart when
+// both carry one and they differ, even when an identity key matches
+// (NETMAP-R129). It is not an identity key itself: a matching chassis ID
+// alone merges nothing.
+const chassisAttr = "chassis-id"
+
+// chassisDiffer reports whether a and b, chassis IDs of elements of type
+// t, are both given and share no value.
+func (c *computer) chassisDiffer(t types.Type, a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	eq, ok := c.reg.AttrEqual(t.Name, chassisAttr)
+	if !ok {
+		return false
+	}
+	return !slices.ContainsFunc(a, func(v string) bool {
+		return slices.ContainsFunc(b, func(w string) bool { return eq(v, w) })
+	})
+}
+
+func (c *computer) graphChassis(id graph.ID) []string {
+	var out []string
+	for _, s := range []graph.State{graph.Intended, graph.Observed} {
+		if v, ok := c.g.Attr(id, s, chassisAttr); ok && v.Value != "" {
+			out = append(out, v.Value)
+		}
+	}
+	return out
 }
 
 // identity holds, per attribute of any identity key, the values that are
 // not empty an element carries in either state.
 type identity map[string][]string
 
-// sharesKey reports whether a and b share a value for every attribute of
-// key, which needs both to carry the key completely.
-func (a identity) sharesKey(b identity, key []string) bool {
+// sharesKey reports whether a and b, identities of elements of type t,
+// share a value for every attribute of key, which needs both to carry the
+// key completely. Values compare by the Equal of the attribute's value
+// type, as drift compares them.
+func (c *computer) sharesKey(t types.Type, a, b identity, key []string) bool {
 	for _, k := range key {
-		if !slices.ContainsFunc(a[k], func(v string) bool { return slices.Contains(b[k], v) }) {
+		if !slices.ContainsFunc(a[k], func(v string) bool {
+			return slices.ContainsFunc(b[k], func(w string) bool { return c.equal(t, k, v, w) })
+		}) {
 			return false
 		}
 	}
 	return true
+}
+
+// equal reports whether x and y are the same value of the attribute attr
+// of t, compared by the attribute's value type.
+func (c *computer) equal(t types.Type, attr, x, y string) bool {
+	if eq, ok := c.reg.AttrEqual(t.Name, attr); ok {
+		return eq(x, y)
+	}
+	return x == y
 }
 
 // completeKey returns the first of keys that a carries a value for in
@@ -228,7 +302,7 @@ func (c *computer) node(e importer.NodeEntry) error {
 	if !ok {
 		return fmt.Errorf("fragment node %q: %w: no node type %q", n.ID, graph.ErrUndefinedType, n.Type)
 	}
-	match, id, err := c.match(n.ID, t, e.Attrs, c.nodesOfType(t.Name))
+	match, id, _, err := c.match(n.ID, t, e.Attrs, c.nodesOfType(t.Name))
 	if err != nil {
 		return err
 	}
@@ -246,7 +320,8 @@ func (c *computer) node(e importer.NodeEntry) error {
 	}
 	existing, _ := c.g.Node(match)
 	c.p.IDs[n.ID] = match
-	c.p.Nodes = append(c.p.Nodes, NodeChange{From: n.ID, Node: existing, Attrs: c.changed(match, e.Attrs)})
+	by, contra := c.contradictions(t, match, e.Attrs)
+	c.p.Nodes = append(c.p.Nodes, NodeChange{From: n.ID, Node: existing, Attrs: c.changed(match, e.Attrs), MatchedBy: by, Contradicts: contra})
 	return nil
 }
 
@@ -266,7 +341,7 @@ func (c *computer) link(e importer.LinkEntry) error {
 		}
 		*end = mapped
 	}
-	match, id, err := c.match(l.ID, t, e.Attrs, c.linksOfType(t.Name))
+	match, id, reversed, err := c.match(l.ID, t, e.Attrs, c.linksOfType(t.Name))
 	if err != nil {
 		return err
 	}
@@ -280,15 +355,26 @@ func (c *computer) link(e importer.LinkEntry) error {
 		return nil
 	}
 	existing, _ := c.g.Link(match)
-	if existing.A != l.A || existing.B != l.B {
-		return fmt.Errorf("fragment link %q matches %q: %w: fragment connects %q and %q, graph connects %q and %q",
-			l.ID, match, ErrEndsDiffer, l.A, l.B, existing.A, existing.B)
+	attrs := e.Attrs
+	a, b := l.A, l.B
+	if reversed {
+		attrs = mirrored(t.Ends, attrs)
+		a, b = b, a
 	}
-	if err := c.checkRequired(l.ID, match, t, e.Attrs); err != nil {
+	same := existing.A == a && existing.B == b
+	if len(t.Ends) == 0 {
+		same = same || existing.A == b && existing.B == a
+	}
+	if !same {
+		return fmt.Errorf("fragment link %q matches %q: %w: fragment connects %q and %q, graph connects %q and %q",
+			l.ID, match, ErrEndsDiffer, a, b, existing.A, existing.B)
+	}
+	if err := c.checkRequired(l.ID, match, t, attrs); err != nil {
 		return err
 	}
 	c.p.IDs[l.ID] = match
-	c.p.Links = append(c.p.Links, LinkChange{From: l.ID, Link: existing, Attrs: c.changed(match, e.Attrs)})
+	by, contra := c.contradictions(t, match, attrs)
+	c.p.Links = append(c.p.Links, LinkChange{From: l.ID, Link: existing, Attrs: c.changed(match, attrs), MatchedBy: by, Contradicts: contra})
 	return nil
 }
 
@@ -371,15 +457,21 @@ func (c *computer) linksOfType(name string) []graph.ID {
 
 // match checks attrs and returns the graph element among candidates that
 // the fragment element from matches, or "" if none does, together with the
-// fragment element's identity.
-func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, candidates []graph.ID) (graph.ID, identity, error) {
+// fragment element's identity. reversed is true when the element matched
+// only with its ends swapped (see types.Type.Ends).
+func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, candidates []graph.ID) (_ graph.ID, _ identity, reversed bool, _ error) {
 	if err := c.checkAttrs(from, t, attrs); err != nil {
-		return "", nil, err
+		return "", nil, false, err
 	}
-	id := identity{}
+	id := identityOf(t, attrs)
+	var rev identity
+	if len(t.Ends) > 0 {
+		rev = identityOf(t, mirrored(t.Ends, attrs))
+	}
+	var chassis []string
 	for _, a := range attrs {
-		if a.Value != "" && identityAttr(t, a.Name) {
-			id[a.Name] = append(id[a.Name], a.Value)
+		if a.Value != "" && a.Name == chassisAttr {
+			chassis = append(chassis, a.Value)
 		}
 	}
 	if _, ok := id.completeKey(t.Identity); !ok {
@@ -389,29 +481,36 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 				missing = append(missing, strconv.Quote(k))
 			}
 		}
-		return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrNoIdentity, strings.Join(missing, ", "))
+		return "", nil, false, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrNoIdentity, strings.Join(missing, ", "))
 	}
 	for _, p := range c.planned[t.Name] {
-		if slices.ContainsFunc(t.Identity, func(key []string) bool { return p.id.sharesKey(id, key) }) {
-			return "", nil, fmt.Errorf("fragment elements %q and %q of type %q: %w", p.from, from, t.Name, ErrDuplicateIdentity)
+		if c.chassisDiffer(t, p.chassis, chassis) {
+			continue
+		}
+		if slices.ContainsFunc(t.Identity, func(key []string) bool { return c.sharesKey(t, p.id, id, key) || c.sharesKey(t, p.id, rev, key) }) {
+			return "", nil, false, fmt.Errorf("fragment elements %q and %q of type %q: %w", p.from, from, t.Name, ErrDuplicateIdentity)
 		}
 	}
-	c.planned[t.Name] = append(c.planned[t.Name], planned{from, id})
+	c.planned[t.Name] = append(c.planned[t.Name], planned{from, id, chassis})
 	var matches []graph.ID
 	// common holds the indexes of the keys that matched every candidate
 	// so far, to tell plain ambiguity from keys that disagree.
 	var common []int
 	for _, cand := range candidates {
+		if c.chassisDiffer(t, chassis, c.graphChassis(cand)) {
+			continue
+		}
 		gid := c.graphIdentity(cand, t)
-		var by []int
-		for i, key := range t.Identity {
-			if id.sharesKey(gid, key) {
-				by = append(by, i)
-			}
+		by := c.sharedKeys(t, id, gid)
+		swapped := false
+		if len(by) == 0 && rev != nil {
+			by = c.sharedKeys(t, rev, gid)
+			swapped = true
 		}
 		if len(by) == 0 {
 			continue
 		}
+		reversed = swapped
 		if len(matches) == 0 {
 			common = by
 		} else {
@@ -421,13 +520,52 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 	}
 	switch {
 	case len(matches) == 0:
-		return "", id, nil
+		return "", id, false, nil
 	case len(matches) == 1:
-		return matches[0], id, nil
+		return matches[0], id, reversed, nil
 	case len(common) == 0:
-		return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrKeysDisagree, quoteAll(matches))
+		return "", nil, false, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrKeysDisagree, quoteAll(matches))
 	}
-	return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrAmbiguous, quoteAll(matches))
+	return "", nil, false, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrAmbiguous, quoteAll(matches))
+}
+
+func identityOf(t types.Type, attrs []graph.AttrValue) identity {
+	id := identity{}
+	for _, a := range attrs {
+		if a.Value != "" && identityAttr(t, a.Name) {
+			id[a.Name] = append(id[a.Name], a.Value)
+		}
+	}
+	return id
+}
+
+// sharedKeys returns the indexes of the identity keys of t that a and b
+// share.
+func (c *computer) sharedKeys(t types.Type, a, b identity) []int {
+	var by []int
+	for i, key := range t.Identity {
+		if c.sharesKey(t, a, b, key) {
+			by = append(by, i)
+		}
+	}
+	return by
+}
+
+// mirrored returns attrs with the names of each pair of ends swapped, so
+// that a link given from its other end reads as given from this one.
+func mirrored(ends [][2]string, attrs []graph.AttrValue) []graph.AttrValue {
+	out := slices.Clone(attrs)
+	for i, a := range out {
+		for _, p := range ends {
+			switch a.Name {
+			case p[0]:
+				out[i].Name = p[1]
+			case p[1]:
+				out[i].Name = p[0]
+			}
+		}
+	}
+	return out
 }
 
 func (c *computer) graphIdentity(id graph.ID, t types.Type) identity {
@@ -461,7 +599,7 @@ func (c *computer) checkAttrs(from graph.ID, t types.Type, attrs []graph.AttrVal
 		if !ok {
 			return fmt.Errorf("attribute %q of fragment element %q: %w: type %q does not declare it", a.Name, from, graph.ErrUndeclaredAttribute, t.Name)
 		}
-		if err := check(a.Value); err != nil {
+		if err := check(a.Value); err != nil && a.State == graph.Intended {
 			return fmt.Errorf("attribute %q of fragment element %q: %w: %w", a.Name, from, graph.ErrInvalidValue, err)
 		}
 		k := graph.AttrValue{Name: a.Name, State: a.State}
@@ -504,6 +642,34 @@ func (c *computer) checkRequired(from, id graph.ID, t types.Type, attrs []graph.
 		}
 	}
 	return nil
+}
+
+// contradictions returns the first identity key by which the fragment
+// element giving attrs matches the graph element id, and the values of
+// attrs for an attribute of a key it does not match by that replace a
+// different value that is not empty in the same state.
+func (c *computer) contradictions(t types.Type, id graph.ID, attrs []graph.AttrValue) ([]string, []graph.AttrValue) {
+	fid := identityOf(t, attrs)
+	gid := c.graphIdentity(id, t)
+	var matched [][]string
+	for _, key := range t.Identity {
+		if c.sharesKey(t, fid, gid, key) {
+			matched = append(matched, key)
+		}
+	}
+	if len(matched) == 0 {
+		return nil, nil
+	}
+	var out []graph.AttrValue
+	for _, a := range attrs {
+		if a.Value == "" || !identityAttr(t, a.Name) || slices.ContainsFunc(matched, func(key []string) bool { return slices.Contains(key, a.Name) }) {
+			continue
+		}
+		if v, ok := c.g.Attr(id, a.State, a.Name); ok && v.Value != "" && !c.equal(t, a.Name, v.Value, a.Value) {
+			out = append(out, a)
+		}
+	}
+	return slices.Clone(matched[0]), out
 }
 
 // changed returns the values of attrs that differ in value or source from

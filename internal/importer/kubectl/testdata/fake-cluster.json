@@ -1,0 +1,1133 @@
+{
+    "apiVersion": "v1",
+    "kind": "List",
+    "items": [
+        {
+            "apiVersion": "v1",
+            "kind": "Node",
+            "metadata": {
+                "name": "cp-1",
+                "uid": "00000000-0000-4000-8000-130533342566",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "labels": {
+                    "kubernetes.io/hostname": "cp-1",
+                    "kubernetes.io/os": "linux"
+                }
+            },
+            "spec": {
+                "podCIDR": "10.244.0.0/24",
+                "podCIDRs": [
+                    "10.244.0.0/24"
+                ]
+            },
+            "status": {
+                "addresses": [
+                    {
+                        "type": "InternalIP",
+                        "address": "192.0.2.11"
+                    },
+                    {
+                        "type": "Hostname",
+                        "address": "cp-1"
+                    }
+                ],
+                "nodeInfo": {
+                    "kubeletVersion": "v1.34.2",
+                    "osImage": "Fake Linux 1.0",
+                    "containerRuntimeVersion": "containerd://2.1.0"
+                }
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Node",
+            "metadata": {
+                "name": "worker-1",
+                "uid": "00000000-0000-4000-8000-454557430409",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "labels": {
+                    "kubernetes.io/hostname": "worker-1",
+                    "kubernetes.io/os": "linux"
+                }
+            },
+            "spec": {
+                "podCIDR": "10.244.1.0/24",
+                "podCIDRs": [
+                    "10.244.1.0/24"
+                ]
+            },
+            "status": {
+                "addresses": [
+                    {
+                        "type": "InternalIP",
+                        "address": "192.0.2.21"
+                    },
+                    {
+                        "type": "Hostname",
+                        "address": "worker-1"
+                    }
+                ],
+                "nodeInfo": {
+                    "kubeletVersion": "v1.34.2",
+                    "osImage": "Fake Linux 1.0",
+                    "containerRuntimeVersion": "containerd://2.1.0"
+                }
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Node",
+            "metadata": {
+                "name": "worker-2",
+                "uid": "00000000-0000-4000-8000-202857038279",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "labels": {
+                    "kubernetes.io/hostname": "worker-2",
+                    "kubernetes.io/os": "linux"
+                }
+            },
+            "spec": {
+                "podCIDR": "10.244.2.0/24",
+                "podCIDRs": [
+                    "10.244.2.0/24"
+                ]
+            },
+            "status": {
+                "addresses": [
+                    {
+                        "type": "InternalIP",
+                        "address": "192.0.2.22"
+                    },
+                    {
+                        "type": "Hostname",
+                        "address": "worker-2"
+                    }
+                ],
+                "nodeInfo": {
+                    "kubeletVersion": "v1.34.2",
+                    "osImage": "Fake Linux 1.0",
+                    "containerRuntimeVersion": "containerd://2.1.0"
+                }
+            }
+        },
+        {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "metadata": {
+                "name": "web",
+                "uid": "00000000-0000-4000-8000-944885833237",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop",
+                "labels": {
+                    "app": "web"
+                }
+            },
+            "spec": {
+                "replicas": 2,
+                "selector": {
+                    "matchLabels": {
+                        "app": "web"
+                    }
+                },
+                "template": {
+                    "metadata": {
+                        "labels": {
+                            "app": "web"
+                        }
+                    },
+                    "spec": {
+                        "containers": [
+                            {
+                                "name": "main",
+                                "image": "registry.example.test/fake:1"
+                            }
+                        ]
+                    }
+                }
+            },
+            "status": {
+                "replicas": 2,
+                "readyReplicas": 2,
+                "availableReplicas": 2
+            }
+        },
+        {
+            "apiVersion": "apps/v1",
+            "kind": "StatefulSet",
+            "metadata": {
+                "name": "db",
+                "uid": "00000000-0000-4000-8000-544717940539",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop",
+                "labels": {
+                    "app": "db"
+                }
+            },
+            "spec": {
+                "replicas": 1,
+                "serviceName": "db",
+                "selector": {
+                    "matchLabels": {
+                        "app": "db"
+                    }
+                },
+                "template": {
+                    "metadata": {
+                        "labels": {
+                            "app": "db",
+                            "tier": "data"
+                        }
+                    },
+                    "spec": {
+                        "containers": [
+                            {
+                                "name": "main",
+                                "image": "registry.example.test/fake:1"
+                            }
+                        ]
+                    }
+                }
+            },
+            "status": {
+                "replicas": 1,
+                "readyReplicas": 1
+            }
+        },
+        {
+            "apiVersion": "apps/v1",
+            "kind": "DaemonSet",
+            "metadata": {
+                "name": "kube-proxy",
+                "uid": "00000000-0000-4000-8000-630913912485",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "kube-system",
+                "labels": {
+                    "k8s-app": "kube-proxy"
+                }
+            },
+            "spec": {
+                "selector": {
+                    "matchLabels": {
+                        "k8s-app": "kube-proxy"
+                    }
+                },
+                "template": {
+                    "metadata": {
+                        "labels": {
+                            "k8s-app": "kube-proxy"
+                        }
+                    },
+                    "spec": {
+                        "containers": [
+                            {
+                                "name": "main",
+                                "image": "registry.example.test/fake:1"
+                            }
+                        ]
+                    }
+                }
+            },
+            "status": {
+                "currentNumberScheduled": 3,
+                "desiredNumberScheduled": 3,
+                "numberReady": 3
+            }
+        },
+        {
+            "apiVersion": "apps/v1",
+            "kind": "ReplicaSet",
+            "metadata": {
+                "name": "web-7d9f8c6b5",
+                "uid": "00000000-0000-4000-8000-227660318888",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop",
+                "labels": {
+                    "app": "web",
+                    "pod-template-hash": "7d9f8c6b5"
+                },
+                "ownerReferences": [
+                    {
+                        "apiVersion": "apps/v1",
+                        "kind": "Deployment",
+                        "name": "web",
+                        "uid": "00000000-0000-4000-8000-0000000000ff",
+                        "controller": true,
+                        "blockOwnerDeletion": true
+                    }
+                ]
+            },
+            "spec": {
+                "replicas": 2,
+                "selector": {
+                    "matchLabels": {
+                        "app": "web",
+                        "pod-template-hash": "7d9f8c6b5"
+                    }
+                },
+                "template": {
+                    "metadata": {
+                        "labels": {
+                            "app": "web",
+                            "pod-template-hash": "7d9f8c6b5"
+                        }
+                    },
+                    "spec": {
+                        "containers": [
+                            {
+                                "name": "main",
+                                "image": "registry.example.test/fake:1"
+                            }
+                        ]
+                    }
+                }
+            },
+            "status": {
+                "replicas": 2,
+                "readyReplicas": 2
+            }
+        },
+        {
+            "apiVersion": "apps/v1",
+            "kind": "ReplicaSet",
+            "metadata": {
+                "name": "web-6b8c4d2f1",
+                "uid": "00000000-0000-4000-8000-082862638302",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop",
+                "labels": {
+                    "app": "web",
+                    "pod-template-hash": "6b8c4d2f1"
+                },
+                "ownerReferences": [
+                    {
+                        "apiVersion": "apps/v1",
+                        "kind": "Deployment",
+                        "name": "web",
+                        "uid": "00000000-0000-4000-8000-0000000000ff",
+                        "controller": true,
+                        "blockOwnerDeletion": true
+                    }
+                ]
+            },
+            "spec": {
+                "replicas": 0,
+                "selector": {
+                    "matchLabels": {
+                        "app": "web",
+                        "pod-template-hash": "6b8c4d2f1"
+                    }
+                },
+                "template": {
+                    "metadata": {
+                        "labels": {
+                            "app": "web",
+                            "pod-template-hash": "6b8c4d2f1"
+                        }
+                    },
+                    "spec": {
+                        "containers": [
+                            {
+                                "name": "main",
+                                "image": "registry.example.test/fake:1"
+                            }
+                        ]
+                    }
+                }
+            },
+            "status": {
+                "replicas": 0
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "name": "web-7d9f8c6b5-x4k2p",
+                "uid": "00000000-0000-4000-8000-414133939343",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop",
+                "labels": {
+                    "app": "web",
+                    "pod-template-hash": "7d9f8c6b5"
+                },
+                "ownerReferences": [
+                    {
+                        "apiVersion": "apps/v1",
+                        "kind": "ReplicaSet",
+                        "name": "web-7d9f8c6b5",
+                        "uid": "00000000-0000-4000-8000-0000000000ff",
+                        "controller": true,
+                        "blockOwnerDeletion": true
+                    }
+                ]
+            },
+            "spec": {
+                "nodeName": "worker-1",
+                "containers": [
+                    {
+                        "name": "main",
+                        "image": "registry.example.test/fake:1"
+                    }
+                ]
+            },
+            "status": {
+                "phase": "Running",
+                "hostIP": "192.0.2.21",
+                "podIP": "10.244.1.10",
+                "podIPs": [
+                    {
+                        "ip": "10.244.1.10"
+                    }
+                ]
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "name": "web-7d9f8c6b5-q8z7m",
+                "uid": "00000000-0000-4000-8000-763491705454",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop",
+                "labels": {
+                    "app": "web",
+                    "pod-template-hash": "7d9f8c6b5"
+                },
+                "ownerReferences": [
+                    {
+                        "apiVersion": "apps/v1",
+                        "kind": "ReplicaSet",
+                        "name": "web-7d9f8c6b5",
+                        "uid": "00000000-0000-4000-8000-0000000000ff",
+                        "controller": true,
+                        "blockOwnerDeletion": true
+                    }
+                ]
+            },
+            "spec": {
+                "nodeName": "worker-2",
+                "containers": [
+                    {
+                        "name": "main",
+                        "image": "registry.example.test/fake:1"
+                    }
+                ]
+            },
+            "status": {
+                "phase": "Running",
+                "hostIP": "192.0.2.22",
+                "podIP": "10.244.2.10",
+                "podIPs": [
+                    {
+                        "ip": "10.244.2.10"
+                    }
+                ]
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "name": "db-0",
+                "uid": "00000000-0000-4000-8000-139977552394",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop",
+                "labels": {
+                    "app": "db",
+                    "tier": "data",
+                    "statefulset.kubernetes.io/pod-name": "db-0"
+                },
+                "ownerReferences": [
+                    {
+                        "apiVersion": "apps/v1",
+                        "kind": "StatefulSet",
+                        "name": "db",
+                        "uid": "00000000-0000-4000-8000-0000000000ff",
+                        "controller": true,
+                        "blockOwnerDeletion": true
+                    }
+                ]
+            },
+            "spec": {
+                "nodeName": "worker-2",
+                "containers": [
+                    {
+                        "name": "main",
+                        "image": "registry.example.test/fake:1"
+                    }
+                ]
+            },
+            "status": {
+                "phase": "Running",
+                "hostIP": "192.0.2.22",
+                "podIP": "10.244.2.20",
+                "podIPs": [
+                    {
+                        "ip": "10.244.2.20"
+                    }
+                ]
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "name": "migrate-8hd2k",
+                "uid": "00000000-0000-4000-8000-112427945337",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop",
+                "labels": {
+                    "job-name": "migrate"
+                },
+                "ownerReferences": [
+                    {
+                        "apiVersion": "batch/v1",
+                        "kind": "Job",
+                        "name": "migrate",
+                        "uid": "00000000-0000-4000-8000-0000000000ff",
+                        "controller": true,
+                        "blockOwnerDeletion": true
+                    }
+                ]
+            },
+            "spec": {
+                "nodeName": "worker-1",
+                "containers": [
+                    {
+                        "name": "main",
+                        "image": "registry.example.test/fake:1"
+                    }
+                ]
+            },
+            "status": {
+                "phase": "Succeeded",
+                "hostIP": "192.0.2.21",
+                "podIP": "10.244.1.30",
+                "podIPs": [
+                    {
+                        "ip": "10.244.1.30"
+                    }
+                ]
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "name": "debug",
+                "uid": "00000000-0000-4000-8000-931690834772",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop",
+                "labels": {
+                    "run": "debug"
+                }
+            },
+            "spec": {
+                "nodeName": "worker-1",
+                "containers": [
+                    {
+                        "name": "main",
+                        "image": "registry.example.test/fake:1"
+                    }
+                ]
+            },
+            "status": {
+                "phase": "Running",
+                "hostIP": "192.0.2.21",
+                "podIP": "10.244.1.40",
+                "podIPs": [
+                    {
+                        "ip": "10.244.1.40"
+                    }
+                ]
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "name": "kube-apiserver-cp-1",
+                "uid": "00000000-0000-4000-8000-902960334467",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "kube-system",
+                "labels": {
+                    "component": "kube-apiserver"
+                },
+                "ownerReferences": [
+                    {
+                        "apiVersion": "v1",
+                        "kind": "Node",
+                        "name": "cp-1",
+                        "uid": "00000000-0000-4000-8000-0000000000ff",
+                        "controller": true,
+                        "blockOwnerDeletion": true
+                    }
+                ]
+            },
+            "spec": {
+                "nodeName": "cp-1",
+                "containers": [
+                    {
+                        "name": "main",
+                        "image": "registry.example.test/fake:1"
+                    }
+                ],
+                "hostNetwork": true
+            },
+            "status": {
+                "phase": "Running",
+                "hostIP": "192.0.2.11",
+                "podIP": "192.0.2.11",
+                "podIPs": [
+                    {
+                        "ip": "192.0.2.11"
+                    }
+                ]
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "name": "kube-proxy-r7n2w",
+                "uid": "00000000-0000-4000-8000-533742320746",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "kube-system",
+                "labels": {
+                    "k8s-app": "kube-proxy"
+                },
+                "ownerReferences": [
+                    {
+                        "apiVersion": "apps/v1",
+                        "kind": "DaemonSet",
+                        "name": "kube-proxy",
+                        "uid": "00000000-0000-4000-8000-0000000000ff",
+                        "controller": true,
+                        "blockOwnerDeletion": true
+                    }
+                ]
+            },
+            "spec": {
+                "nodeName": "cp-1",
+                "containers": [
+                    {
+                        "name": "main",
+                        "image": "registry.example.test/fake:1"
+                    }
+                ],
+                "hostNetwork": true
+            },
+            "status": {
+                "phase": "Running",
+                "hostIP": "192.0.2.11",
+                "podIP": "192.0.2.11",
+                "podIPs": [
+                    {
+                        "ip": "192.0.2.11"
+                    }
+                ]
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "name": "kube-proxy-m3k9t",
+                "uid": "00000000-0000-4000-8000-974715360863",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "kube-system",
+                "labels": {
+                    "k8s-app": "kube-proxy"
+                },
+                "ownerReferences": [
+                    {
+                        "apiVersion": "apps/v1",
+                        "kind": "DaemonSet",
+                        "name": "kube-proxy",
+                        "uid": "00000000-0000-4000-8000-0000000000ff",
+                        "controller": true,
+                        "blockOwnerDeletion": true
+                    }
+                ]
+            },
+            "spec": {
+                "nodeName": "worker-1",
+                "containers": [
+                    {
+                        "name": "main",
+                        "image": "registry.example.test/fake:1"
+                    }
+                ],
+                "hostNetwork": true
+            },
+            "status": {
+                "phase": "Running",
+                "hostIP": "192.0.2.21",
+                "podIP": "192.0.2.21",
+                "podIPs": [
+                    {
+                        "ip": "192.0.2.21"
+                    }
+                ]
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "name": "kube-proxy-b5v8c",
+                "uid": "00000000-0000-4000-8000-949876749662",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "kube-system",
+                "labels": {
+                    "k8s-app": "kube-proxy"
+                },
+                "ownerReferences": [
+                    {
+                        "apiVersion": "apps/v1",
+                        "kind": "DaemonSet",
+                        "name": "kube-proxy",
+                        "uid": "00000000-0000-4000-8000-0000000000ff",
+                        "controller": true,
+                        "blockOwnerDeletion": true
+                    }
+                ]
+            },
+            "spec": {
+                "nodeName": "worker-2",
+                "containers": [
+                    {
+                        "name": "main",
+                        "image": "registry.example.test/fake:1"
+                    }
+                ],
+                "hostNetwork": true
+            },
+            "status": {
+                "phase": "Running",
+                "hostIP": "192.0.2.22",
+                "podIP": "192.0.2.22",
+                "podIPs": [
+                    {
+                        "ip": "192.0.2.22"
+                    }
+                ]
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "metadata": {
+                "name": "web",
+                "uid": "00000000-0000-4000-8000-944885833237",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop"
+            },
+            "spec": {
+                "type": "ClusterIP",
+                "clusterIP": "10.96.0.50",
+                "clusterIPs": [
+                    "10.96.0.50"
+                ],
+                "ports": [
+                    {
+                        "name": "http",
+                        "port": 80,
+                        "protocol": "TCP",
+                        "targetPort": 8080
+                    }
+                ],
+                "selector": {
+                    "app": "web"
+                }
+            },
+            "status": {
+                "loadBalancer": {}
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "metadata": {
+                "name": "db",
+                "uid": "00000000-0000-4000-8000-544717940539",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop"
+            },
+            "spec": {
+                "type": "ClusterIP",
+                "clusterIP": "10.96.0.60",
+                "clusterIPs": [
+                    "10.96.0.60"
+                ],
+                "ports": [
+                    {
+                        "name": "pg",
+                        "port": 5432,
+                        "protocol": "TCP",
+                        "targetPort": 5432
+                    }
+                ],
+                "selector": {
+                    "app": "db"
+                }
+            },
+            "status": {
+                "loadBalancer": {}
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "metadata": {
+                "name": "shop-lb",
+                "uid": "00000000-0000-4000-8000-258661527685",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop"
+            },
+            "spec": {
+                "type": "LoadBalancer",
+                "clusterIP": "10.96.0.70",
+                "clusterIPs": [
+                    "10.96.0.70"
+                ],
+                "ports": [
+                    {
+                        "name": "https",
+                        "port": 443,
+                        "protocol": "TCP",
+                        "targetPort": 8443,
+                        "nodePort": 30443
+                    }
+                ],
+                "selector": {
+                    "app": "web"
+                }
+            },
+            "status": {
+                "loadBalancer": {
+                    "ingress": [
+                        {
+                            "ip": "198.51.100.10"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "apiVersion": "discovery.k8s.io/v1",
+            "kind": "EndpointSlice",
+            "addressType": "IPv4",
+            "metadata": {
+                "name": "web-h7x2q",
+                "uid": "00000000-0000-4000-8000-975299583969",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop",
+                "labels": {
+                    "kubernetes.io/service-name": "web",
+                    "endpointslice.kubernetes.io/managed-by": "endpointslice-controller.k8s.io"
+                }
+            },
+            "endpoints": [
+                {
+                    "addresses": [
+                        "10.244.1.10"
+                    ],
+                    "conditions": {
+                        "ready": true
+                    },
+                    "nodeName": "worker-1",
+                    "targetRef": {
+                        "kind": "Pod",
+                        "name": "web-7d9f8c6b5-x4k2p",
+                        "namespace": "shop",
+                        "uid": "00000000-0000-4000-8000-0000000000aa"
+                    }
+                },
+                {
+                    "addresses": [
+                        "10.244.2.10"
+                    ],
+                    "conditions": {
+                        "ready": true
+                    },
+                    "nodeName": "worker-2",
+                    "targetRef": {
+                        "kind": "Pod",
+                        "name": "web-7d9f8c6b5-q8z7m",
+                        "namespace": "shop",
+                        "uid": "00000000-0000-4000-8000-0000000000aa"
+                    }
+                }
+            ],
+            "ports": [
+                {
+                    "name": "http",
+                    "port": 8080,
+                    "protocol": "TCP"
+                }
+            ]
+        },
+        {
+            "apiVersion": "discovery.k8s.io/v1",
+            "kind": "EndpointSlice",
+            "addressType": "IPv4",
+            "metadata": {
+                "name": "db-p9w4n",
+                "uid": "00000000-0000-4000-8000-587453087196",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop",
+                "labels": {
+                    "kubernetes.io/service-name": "db",
+                    "endpointslice.kubernetes.io/managed-by": "endpointslice-controller.k8s.io"
+                }
+            },
+            "endpoints": [
+                {
+                    "addresses": [
+                        "10.244.2.20"
+                    ],
+                    "conditions": {
+                        "ready": true
+                    },
+                    "nodeName": "worker-2",
+                    "targetRef": {
+                        "kind": "Pod",
+                        "name": "db-0",
+                        "namespace": "shop",
+                        "uid": "00000000-0000-4000-8000-0000000000aa"
+                    }
+                }
+            ],
+            "ports": [
+                {
+                    "name": "pg",
+                    "port": 5432,
+                    "protocol": "TCP"
+                }
+            ]
+        },
+        {
+            "apiVersion": "discovery.k8s.io/v1",
+            "kind": "EndpointSlice",
+            "addressType": "IPv4",
+            "metadata": {
+                "name": "shop-lb-c3m8v",
+                "uid": "00000000-0000-4000-8000-410652851877",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop",
+                "labels": {
+                    "kubernetes.io/service-name": "shop-lb",
+                    "endpointslice.kubernetes.io/managed-by": "endpointslice-controller.k8s.io"
+                }
+            },
+            "endpoints": [
+                {
+                    "addresses": [
+                        "10.244.1.10"
+                    ],
+                    "conditions": {
+                        "ready": true
+                    },
+                    "nodeName": "worker-1",
+                    "targetRef": {
+                        "kind": "Pod",
+                        "name": "web-7d9f8c6b5-x4k2p",
+                        "namespace": "shop",
+                        "uid": "00000000-0000-4000-8000-0000000000aa"
+                    }
+                },
+                {
+                    "addresses": [
+                        "10.244.2.10"
+                    ],
+                    "conditions": {
+                        "ready": true
+                    },
+                    "nodeName": "worker-2",
+                    "targetRef": {
+                        "kind": "Pod",
+                        "name": "web-7d9f8c6b5-q8z7m",
+                        "namespace": "shop",
+                        "uid": "00000000-0000-4000-8000-0000000000aa"
+                    }
+                }
+            ],
+            "ports": [
+                {
+                    "name": "https",
+                    "port": 8443,
+                    "protocol": "TCP"
+                }
+            ]
+        },
+        {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "Ingress",
+            "metadata": {
+                "name": "shop",
+                "uid": "00000000-0000-4000-8000-566621441873",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop"
+            },
+            "spec": {
+                "ingressClassName": "nginx",
+                "rules": [
+                    {
+                        "host": "shop.example.test",
+                        "http": {
+                            "paths": [
+                                {
+                                    "path": "/",
+                                    "pathType": "Prefix",
+                                    "backend": {
+                                        "service": {
+                                            "name": "web",
+                                            "port": {
+                                                "number": 80
+                                            }
+                                        }
+                                    }
+                                },
+                                {
+                                    "path": "/checkout",
+                                    "pathType": "Prefix",
+                                    "backend": {
+                                        "service": {
+                                            "name": "shop-lb",
+                                            "port": {
+                                                "name": "https"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "host": "www.shop.example.test",
+                        "http": {
+                            "paths": [
+                                {
+                                    "path": "/",
+                                    "pathType": "Prefix",
+                                    "backend": {
+                                        "service": {
+                                            "name": "web",
+                                            "port": {
+                                                "number": 80
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            "status": {
+                "loadBalancer": {
+                    "ingress": [
+                        {
+                            "ip": "198.51.100.20"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "NetworkPolicy",
+            "metadata": {
+                "name": "db-from-web",
+                "uid": "00000000-0000-4000-8000-682168435787",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop"
+            },
+            "spec": {
+                "podSelector": {
+                    "matchLabels": {
+                        "app": "db"
+                    }
+                },
+                "policyTypes": [
+                    "Ingress"
+                ],
+                "ingress": [
+                    {
+                        "from": [
+                            {
+                                "podSelector": {
+                                    "matchLabels": {
+                                        "app": "web"
+                                    }
+                                }
+                            }
+                        ],
+                        "ports": [
+                            {
+                                "port": 5432,
+                                "protocol": "TCP"
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "NetworkPolicy",
+            "metadata": {
+                "name": "deny-egress",
+                "uid": "00000000-0000-4000-8000-557268527269",
+                "resourceVersion": "1000",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "namespace": "shop"
+            },
+            "spec": {
+                "podSelector": {
+                    "matchExpressions": [
+                        {
+                            "key": "tier",
+                            "operator": "NotIn",
+                            "values": [
+                                "data"
+                            ]
+                        }
+                    ]
+                },
+                "policyTypes": [
+                    "Egress"
+                ]
+            }
+        }
+    ],
+    "metadata": {
+        "resourceVersion": ""
+    }
+}

@@ -47,9 +47,12 @@ type ElementPreview struct {
 	Type  string      `json:"type"`
 	Layer graph.Layer `json:"layer"`
 	// A and B are the graph IDs of a link's ends; they are empty for a node.
-	A      graph.ID       `json:"a,omitempty"`
-	B      graph.ID       `json:"b,omitempty"`
-	Values []ValuePreview `json:"values"`
+	A graph.ID `json:"a,omitempty"`
+	B graph.ID `json:"b,omitempty"`
+	// MatchedBy names the attributes of the identity key by which an
+	// element the import changes was recognised; it is empty for Add.
+	MatchedBy []string       `json:"matchedBy,omitempty"`
+	Values    []ValuePreview `json:"values"`
 }
 
 // ValuePreview is one attribute value that applying a plan sets. Old is
@@ -61,6 +64,12 @@ type ValuePreview struct {
 	State  graph.State   `json:"state"`
 	Old    *SourcedValue `json:"old,omitempty"`
 	New    *SourcedValue `json:"new,omitempty"`
+	// ContradictsIdentity marks a Change of an attribute of another identity
+	// key than MatchedBy: the import says the element is the one stored but
+	// gives a different value for something that also identifies it, such
+	// as another serial number, which can mean a replaced device or a wrong
+	// record.
+	ContradictsIdentity bool `json:"contradictsIdentity,omitempty"`
 }
 
 // SourcedValue is a value together with the importer, collector or person
@@ -90,14 +99,14 @@ func (p Preview) Empty() bool {
 func (p Plan) Preview(g *graph.Graph) Preview {
 	out := Preview{Nodes: []ElementPreview{}, Links: []ElementPreview{}, RidesOver: []RidesOverPreview{}}
 	for _, n := range p.Nodes {
-		if e, ok := preview(g, n.New, n.Node.ID, n.Attrs); ok {
-			e.From, e.Type, e.Layer = n.From, n.Node.Type, n.Node.Layer
+		if e, ok := preview(g, n.New, n.Node.ID, n.Attrs, n.Contradicts); ok {
+			e.From, e.Type, e.Layer, e.MatchedBy = n.From, n.Node.Type, n.Node.Layer, n.MatchedBy
 			out.Nodes = append(out.Nodes, e)
 		}
 	}
 	for _, l := range p.Links {
-		if e, ok := preview(g, l.New, l.Link.ID, l.Attrs); ok {
-			e.From, e.Type, e.Layer, e.A, e.B = l.From, l.Link.Type, l.Link.Layer, l.Link.A, l.Link.B
+		if e, ok := preview(g, l.New, l.Link.ID, l.Attrs, l.Contradicts); ok {
+			e.From, e.Type, e.Layer, e.A, e.B, e.MatchedBy = l.From, l.Link.Type, l.Link.Layer, l.Link.A, l.Link.B, l.MatchedBy
 			out.Links = append(out.Links, e)
 		}
 	}
@@ -128,7 +137,7 @@ func (p Plan) Preview(g *graph.Graph) Preview {
 	return out
 }
 
-func preview(g *graph.Graph, isNew bool, id graph.ID, attrs []graph.AttrValue) (ElementPreview, bool) {
+func preview(g *graph.Graph, isNew bool, id graph.ID, attrs, contradicts []graph.AttrValue) (ElementPreview, bool) {
 	e := ElementPreview{Action: Change, ID: id, Values: []ValuePreview{}}
 	if isNew {
 		e.Action = Add
@@ -145,6 +154,7 @@ func preview(g *graph.Graph, isNew bool, id graph.ID, attrs []graph.AttrValue) (
 				continue
 			}
 			v.Old = &SourcedValue{old.Value, old.Source}
+			v.ContradictsIdentity = v.Action == Change && slices.Contains(contradicts, a)
 		}
 		e.Values = append(e.Values, v)
 	}

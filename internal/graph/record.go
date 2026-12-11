@@ -22,6 +22,7 @@ const (
 	RecordLinkRemoved      RecordKind = "link-removed"
 	RecordRidesOverRemoved RecordKind = "rides-over-removed"
 	RecordValueRemoved     RecordKind = "value-removed"
+	RecordTypeChanged      RecordKind = "type-changed"
 )
 
 var recordKinds = map[changeKind]RecordKind{
@@ -35,6 +36,7 @@ var recordKinds = map[changeKind]RecordKind{
 	linkRemoved:   RecordLinkRemoved,
 	rideRemoved:   RecordRidesOverRemoved,
 	attrRemoved:   RecordValueRemoved,
+	typeChanged:   RecordTypeChanged,
 }
 
 // ErrInvalidRecord reports a record that Replay cannot apply: an unknown
@@ -55,6 +57,7 @@ var ErrInvalidRecord = errors.New("invalid record")
 //   - location-added: Location, including its Source
 //   - node-placed: ID, Place and Source
 //   - node-removed and link-removed: ID
+//   - type-changed: ID, Type, the element's new type, and Source
 //
 // Values carry no time of their own: every value a record holds was stored
 // at the record's At.
@@ -74,6 +77,7 @@ type Record struct {
 	Attrs    []AttrValue
 	Location Location
 	Place    ID
+	Type     string
 	Source   string
 }
 
@@ -186,6 +190,14 @@ func (g *Graph) fromRecord(r Record) (change, error) {
 			return c, fmt.Errorf("%w: %q", ErrUnknownElement, r.ID)
 		}
 		c.kind, c.id = linkRemoved, r.ID
+	case RecordTypeChanged:
+		if !g.has(r.ID) {
+			return c, fmt.Errorf("%w: %q", ErrUnknownElement, r.ID)
+		}
+		if r.Type == "" {
+			return c, fmt.Errorf("%q: empty type", r.ID)
+		}
+		c.kind, c.id, c.typeName, c.source = typeChanged, r.ID, r.Type, sourceOr(r.Source)
 	default:
 		return c, fmt.Errorf("unknown kind %q", r.Kind)
 	}
@@ -236,6 +248,8 @@ func toRecord(c change) Record {
 		r.ID, r.Place, r.Source = c.id, c.place, c.source
 	case nodeRemoved, linkRemoved:
 		r.ID = c.id
+	case typeChanged:
+		r.ID, r.Type, r.Source = c.id, c.typeName, c.source
 	}
 	return r
 }
