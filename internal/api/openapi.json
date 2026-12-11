@@ -501,9 +501,12 @@
           "identity": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
-            "description": "Attributes whose values identify an element of this type."
+            "description": "Identity keys in definition order, the first being the primary key. Each key lists the attributes whose values together identify an element of this type; an element carrying values for every attribute of any one key is identified by it."
           },
           "attributes": {
             "type": "array",

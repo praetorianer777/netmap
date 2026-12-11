@@ -136,7 +136,7 @@ type typeJSON struct {
 	Name       string          `json:"name"`
 	Kind       types.Kind      `json:"kind"`
 	Layer      graph.Layer     `json:"layer"`
-	Identity   []string        `json:"identity"`
+	Identity   [][]string      `json:"identity"`
 	Attributes []attributeJSON `json:"attributes"`
 }
 
@@ -163,7 +163,10 @@ func typesOf(ts []types.Type) []typeJSON {
 		for _, a := range t.Attributes {
 			attrs = append(attrs, attributeJSON{a.Name, a.Description, a.Type, a.Required})
 		}
-		identity := append([]string{}, t.Identity...)
+		identity := make([][]string, 0, len(t.Identity))
+		for _, key := range t.Identity {
+			identity = append(identity, append([]string{}, key...))
+		}
 		out = append(out, typeJSON{t.Name, t.Kind, t.Layer, identity, attrs})
 	}
 	return out
