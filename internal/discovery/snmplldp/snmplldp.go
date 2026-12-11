@@ -36,6 +36,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/praetorianer777/netmap/internal/discovery"
 	"github.com/praetorianer777/netmap/internal/graph"
 	"github.com/praetorianer777/netmap/internal/importer"
 )
@@ -167,24 +168,23 @@ func (c Config) validate() error {
 	return nil
 }
 
-// Result is what a discovery found.
-type Result struct {
-	Fragment importer.Fragment
-	// Errors lists the devices that could not be polled. Their neighbours
-	// still reported them, so they may appear in Fragment without their own
-	// view of the network.
-	Errors []DeviceError
-}
+// Result is what a discovery found; see discovery.Result.
+type Result = discovery.Result
 
 // DeviceError is the failure to poll the agent at Address.
-type DeviceError struct {
-	Address string
-	Err     error
+type DeviceError = discovery.DeviceError
+
+// Run returns the discovery cfg describes as a discovery.Run, whose Source
+// is cfg.Source or DefaultSource.
+func (c Config) Run() discovery.Run { return run{c} }
+
+type run struct{ cfg Config }
+
+func (r run) Source() string { return cmp.Or(r.cfg.Source, DefaultSource) }
+
+func (r run) Discover(ctx context.Context) (discovery.Result, error) {
+	return Discover(ctx, r.cfg)
 }
-
-func (e DeviceError) Error() string { return e.Address + ": " + e.Err.Error() }
-
-func (e DeviceError) Unwrap() error { return e.Err }
 
 type device struct {
 	chassisID string
