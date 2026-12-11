@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Background,
   Controls,
@@ -10,26 +10,36 @@ import {
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { fetchGraph } from '../api';
+import { fetchGraph, type Graph, type Layer } from '../api';
 import { ElementNode, layerFill } from './ElementNode';
+import { LAYERS, visibleElements } from './filter';
 import { layout, type ElementNode as ElementNodeType } from './layout';
 
 const nodeTypes: NodeTypes = { element: ElementNode };
+const allLayers: ReadonlySet<Layer> = new Set(LAYERS);
 
 /**
  * The map of the network: every node and link of the graph, laid out once
  * when it loads. Users pan, zoom and drag nodes; the new positions live only
- * in this view.
+ * in this view. Nodes and links off the given layers are hidden, not removed,
+ * so the others keep their place.
  */
-export function TopologyMap() {
+export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer> }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<ElementNodeType>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | Error>('loading');
+  const [graph, setGraph] = useState<Graph>({ nodes: [], links: [] });
+  const shown = useMemo(() => visibleElements(graph, layers), [graph, layers]);
+  const shownNodes = useMemo(() => nodes.map((n) => ({ ...n, hidden: !shown.nodes.has(n.id) })), [nodes, shown]);
+  const shownEdges = useMemo(() => edges.map((e) => ({ ...e, hidden: !shown.links.has(e.id) })), [edges, shown]);
 
   useEffect(() => {
     const ctl = new AbortController();
     fetchGraph(ctl.signal)
-      .then(layout)
+      .then((g) => {
+        setGraph(g);
+        return layout(g);
+      })
       .then((g) => {
         setNodes(g.nodes);
         setEdges(g.edges);
@@ -55,8 +65,8 @@ export function TopologyMap() {
   }
   return (
     <ReactFlow
-      nodes={nodes}
-      edges={edges}
+      nodes={shownNodes}
+      edges={shownEdges}
       nodeTypes={nodeTypes}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
