@@ -80,6 +80,7 @@ interface Call {
 function fakeServer(progress: Discovery[]) {
 	const calls: Call[] = [];
 	let polls = 0;
+	let cancelled: Discovery | undefined;
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string, init?: RequestInit) => {
@@ -89,10 +90,18 @@ function fakeServer(progress: Discovery[]) {
 				return json(base, 202);
 			}
 			if (method === "GET" && url === "/api/v1/discoveries/1") {
-				return json(progress[Math.min(polls++, progress.length - 1)]);
+				return json(
+					cancelled ?? progress[Math.min(polls++, progress.length - 1)],
+				);
 			}
 			if (method === "DELETE" && url === "/api/v1/discoveries/1") {
-				return json({ ...base, state: "cancelled" });
+				cancelled = {
+					...base,
+					state: "cancelled",
+					reason: "cancelled",
+					error: "cancelled before it finished; nothing was staged",
+				};
+				return json(cancelled);
 			}
 			if (method === "GET" && url === "/api/v1/imports/IMP1") {
 				return json(staged);
@@ -196,7 +205,40 @@ test("a running discovery can be cancelled and then offers no import", async () 
 	expect(
 		await screen.findByText(/Cancelled: 0 of 2 devices visited/),
 	).toBeInTheDocument();
+	expect(
+		await screen.findByText("cancelled before it finished; nothing was staged"),
+	).toBeInTheDocument();
 	expect(calls.some((c) => c.method === "DELETE")).toBe(true);
+	expect(screen.queryByRole("button", { name: "Review import" })).toBeNull();
+});
+
+test("a discovery that found nothing says so with its device errors and offers no import", async () => {
+	fakeServer([
+		{
+			...base,
+			state: "failed",
+			reason: "nothing-found",
+			error: "found no device, interface or link; nothing was staged",
+			finishedAt: "2026-12-11T10:00:05Z",
+			devicesVisited: 2,
+			errors: [timeout],
+		},
+	]);
+	render(<DiscoverPanel pollMs={5} />);
+
+	startRun("10.0.0.1", "lab-ro");
+
+	expect(
+		await screen.findByText(/Found nothing: 2 of 2 devices visited/),
+	).toBeInTheDocument();
+	expect(
+		screen.getByText("found no device, interface or link; nothing was staged"),
+	).toBeInTheDocument();
+	expect(
+		within(screen.getByRole("list", { name: "Device errors" })).getByText(
+			/10\.0\.0\.9/,
+		),
+	).toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: "Review import" })).toBeNull();
 });
 
