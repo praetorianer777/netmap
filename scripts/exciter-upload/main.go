@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -31,9 +32,10 @@ import (
 
 type options struct {
 	root, goReport, vitest, playwright, out string
-	project, job, fallbackWord              string
+	project, job, word                      string
 	dryRun                                  bool
 	wait                                    time.Duration
+	poll                                    time.Duration
 }
 
 type ciRun struct {
@@ -50,10 +52,11 @@ func main() {
 	flag.StringVar(&o.out, "out", "junit", "folder for the JUnit files")
 	flag.StringVar(&o.project, "project", "NETMAP", "Exciter project key")
 	flag.StringVar(&o.job, "job", "", "CI job that ran the tests")
-	flag.StringVar(&o.fallbackWord, "word", "verifies", "tag word to use when Exciter names none")
+	flag.StringVar(&o.word, "word", "Verifies", "preferred verifies word, if the project lists it")
 	flag.BoolVar(&o.dryRun, "dry-run", false, "write the JUnit files and print the tags, send nothing")
 	flag.DurationVar(&o.wait, "wait", 10*time.Minute, "how long to wait for Exciter to process the test run")
 	flag.Parse()
+	o.poll = 3 * time.Second
 	if err := run(o); err != nil {
 		log.Fatal("exciter-upload: ", err)
 	}
@@ -80,7 +83,7 @@ func run(o options) error {
 		return nil
 	}
 
-	c, err := newClient()
+	c, err := newClient(os.Getenv("EXCITER_URL"), os.Getenv("EXCITER_TOKEN"))
 	if err != nil {
 		return err
 	}
@@ -88,16 +91,36 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	log.Printf("repository %s, commit %s, branch %s, job %s, run %s", ci.repository, ci.commit, ci.branch, o.job, ci.runURL)
+	return upload(c, o, ci, tags, files)
+}
 
-	word := c.verifiesWord(o.project, o.fallbackWord)
-	if err := c.codeScan(o.project, ci, word, tags); err != nil {
-		return err
+// upload sends the code scan and then the test run. A refused scan does not
+// stop the test run; every failure is reported at the end.
+func upload(c *client, o options, ci ciRun, tags []scan.Tag, files []string) error {
+	log.Printf("repository %s, commit %s, branch %s, job %s, run %s", ci.repository, ci.commit, ci.branch, o.job, ci.runURL)
+	var failures []error
+
+	words, err := c.tagWords(o.project)
+	switch {
+	case err != nil:
+		failures = append(failures, fmt.Errorf("code tag words: %w", err))
+	case len(words.Verifies) == 0:
+		log.Printf("WARNING: project %s has no verifies word for code tags, so the code scan is not sent. "+
+			"A project administrator must set the tag words in Exciter; netmap's tests tag with req.Verifies and verifies(), "+
+			"so add %q to the verifies words.", o.project, o.word)
+	default:
+		word := pickWord(words.Verifies, o.word)
+		if err := c.codeScan(o.project, ci, word, usableTags(tags, words.ProjectKeys)); err != nil {
+			failures = append(failures, err)
+		}
 	}
+
 	if len(files) == 0 {
-		return errors.New("no test reports to upload")
+		failures = append(failures, errors.New("no test reports to upload"))
+	} else if err := c.testRun(o.project, ci, o.job, files, o.wait, o.poll); err != nil {
+		failures = append(failures, err)
 	}
-	return c.testRun(o.project, ci, o.job, files, o.wait)
+	return errors.Join(failures...)
 }
 
 func writeJUnit(o options, root string) ([]string, error) {
@@ -174,9 +197,8 @@ type client struct {
 	http  *http.Client
 }
 
-func newClient() (*client, error) {
-	base := strings.TrimRight(os.Getenv("EXCITER_URL"), "/")
-	token := os.Getenv("EXCITER_TOKEN")
+func newClient(base, token string) (*client, error) {
+	base = strings.TrimRight(base, "/")
 	if base == "" || token == "" {
 		return nil, errors.New("EXCITER_URL and EXCITER_TOKEN must be set")
 	}
@@ -184,10 +206,31 @@ func newClient() (*client, error) {
 }
 
 type apiError struct {
-	Error struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
+	Code      string            `json:"code"`
+	Message   string            `json:"message"`
+	Fields    map[string]string `json:"fields"`
+	Position  *int              `json:"position"`
+	RequestID string            `json:"requestId"`
+}
+
+func (e apiError) String() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s: %s", e.Code, e.Message)
+	names := make([]string, 0, len(e.Fields))
+	for n := range e.Fields {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		fmt.Fprintf(&b, "\n    field %s: %s", n, e.Fields[n])
+	}
+	if e.Position != nil {
+		fmt.Fprintf(&b, "\n    position: %d", *e.Position)
+	}
+	if e.RequestID != "" {
+		fmt.Fprintf(&b, "\n    request ID: %s", e.RequestID)
+	}
+	return b.String()
 }
 
 func (c *client) do(method, path, contentType string, body io.Reader, out any) error {
@@ -210,9 +253,11 @@ func (c *client) do(method, path, contentType string, body io.Reader, out any) e
 		return err
 	}
 	if resp.StatusCode/100 != 2 {
-		var e apiError
+		var e struct {
+			Error apiError `json:"error"`
+		}
 		if json.Unmarshal(data, &e) == nil && e.Error.Code != "" {
-			return fmt.Errorf("%s %s: %s: %s: %s", method, path, resp.Status, e.Error.Code, e.Error.Message)
+			return fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, e.Error)
 		}
 		return fmt.Errorf("%s %s: %s: %.500s", method, path, resp.Status, data)
 	}
@@ -225,26 +270,63 @@ func (c *client) do(method, path, contentType string, body io.Reader, out any) e
 	return nil
 }
 
-func (c *client) verifiesWord(project, fallback string) string {
-	var words struct {
-		Implements []string `json:"implements"`
-		Verifies   []string `json:"verifies"`
+type tagWords struct {
+	Implements  []string `json:"implements"`
+	Verifies    []string `json:"verifies"`
+	ProjectKeys []string `json:"projectKeys"`
+}
+
+func (c *client) tagWords(project string) (tagWords, error) {
+	var resp struct {
+		Words tagWords `json:"words"`
 	}
-	if err := c.do(http.MethodGet, "/projects/"+url.PathEscape(project)+"/code-tag-words", "", nil, &words); err != nil {
-		log.Printf("code tag words: %v; using %q", err, fallback)
-		return fallback
+	if err := c.do(http.MethodGet, "/projects/"+url.PathEscape(project)+"/code-tag-words", "", nil, &resp); err != nil {
+		return tagWords{}, err
 	}
-	log.Printf("code tag words: implements %q, verifies %q", words.Implements, words.Verifies)
-	if len(words.Verifies) == 0 {
-		log.Printf("Exciter names no verifies word; using %q", fallback)
-		return fallback
-	}
-	for _, w := range words.Verifies {
-		if strings.EqualFold(w, fallback) {
+	w := resp.Words
+	log.Printf("code tag words: implements %q, verifies %q, project keys %q", w.Implements, w.Verifies, w.ProjectKeys)
+	return w, nil
+}
+
+// pickWord returns the project's verifies word that equals preferred, else
+// one that equals it ignoring case, else the first: a word the project does
+// not list is likely what made Exciter refuse the first scan.
+func pickWord(words []string, preferred string) string {
+	for _, w := range words {
+		if w == preferred {
 			return w
 		}
 	}
-	return words.Verifies[0]
+	for _, w := range words {
+		if strings.EqualFold(w, preferred) {
+			return w
+		}
+	}
+	return words[0]
+}
+
+// usableTags drops tags whose key belongs to none of the project keys
+// Exciter accepts, logging each; with no project keys it keeps all.
+func usableTags(tags []scan.Tag, projectKeys []string) []scan.Tag {
+	if len(projectKeys) == 0 {
+		return tags
+	}
+	var out []scan.Tag
+	for _, t := range tags {
+		ok := false
+		for _, p := range projectKeys {
+			if t.Key == p || strings.HasPrefix(t.Key, p+"-") {
+				ok = true
+				break
+			}
+		}
+		if ok {
+			out = append(out, t)
+		} else {
+			log.Printf("WARNING: %s:%d tags %s, which belongs to none of the project keys %q; not sent", t.Path, t.Line, t.Key, projectKeys)
+		}
+	}
+	return out
 }
 
 type codeTag struct {
@@ -269,11 +351,21 @@ func (c *client) codeScan(project string, ci ciRun, word string, tags []scan.Tag
 	if err != nil {
 		return err
 	}
-	var resp json.RawMessage
+	var resp struct {
+		Scan struct {
+			ID         string          `json:"id"`
+			Tags       int             `json:"tags"`
+			Linked     int             `json:"linked"`
+			Unreported int             `json:"unreported"`
+			Reported   json.RawMessage `json:"reported"`
+		} `json:"scan"`
+	}
+	log.Printf("code scan: sending %d tags with word %q, fileUrl %s", len(body.Tags), word, ci.fileURL)
 	if err := c.do(http.MethodPost, "/projects/"+url.PathEscape(project)+"/code-scans", "application/json", bytes.NewReader(data), &resp); err != nil {
 		return fmt.Errorf("code scan: %w", err)
 	}
-	log.Printf("code scan with %d tags (word %q, fileUrl %s) accepted: %s", len(body.Tags), word, ci.fileURL, resp)
+	sc := resp.Scan
+	log.Printf("code scan %s: %d tags, %d linked, %d unreported, reported %s", sc.ID, sc.Tags, sc.Linked, sc.Unreported, sc.Reported)
 	return nil
 }
 
@@ -288,7 +380,7 @@ type testRun struct {
 	Error      json.RawMessage `json:"error"`
 }
 
-func (c *client) testRun(project string, ci ciRun, job string, files []string, wait time.Duration) error {
+func (c *client) testRun(project string, ci ciRun, job string, files []string, wait, poll time.Duration) error {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	fields := [][2]string{{"repository", ci.repository}, {"commit", ci.commit}, {"branch", ci.branch}, {"job", job}, {"runUrl", ci.runURL}}
@@ -332,19 +424,14 @@ func (c *client) testRun(project string, ci ciRun, job string, files []string, w
 		if time.Now().After(deadline) {
 			return fmt.Errorf("test run %s still %s after %s", r.ID, r.State, wait)
 		}
-		time.Sleep(3 * time.Second)
+		time.Sleep(poll)
 		var got struct {
-			Run *testRun `json:"run"`
-			testRun
+			Run testRun `json:"run"`
 		}
 		if err := c.do(http.MethodGet, "/test-runs/"+url.PathEscape(r.ID), "", nil, &got); err != nil {
 			return fmt.Errorf("test run %s: %w", r.ID, err)
 		}
-		if got.Run != nil {
-			r = *got.Run
-		} else {
-			r = got.testRun
-		}
+		r = got.Run
 	}
 	log.Printf("test run %s: %s", r.ID, r.State)
 	log.Printf("  cases:      %s", r.Cases)
