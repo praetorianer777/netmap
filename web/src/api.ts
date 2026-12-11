@@ -193,7 +193,9 @@ export interface Discovery {
   errors: DeviceError[];
   /** ID of the pending import the run staged; present only when it is done. */
   import?: string;
-  /** Why the run failed; present only when it failed. */
+  /** Why the run staged nothing; present only when it failed or was cancelled. */
+  reason?: 'cancelled' | 'nothing-found' | 'failed';
+  /** Why the run staged nothing, in words; present only when it failed or was cancelled. */
   error?: string;
 }
 

@@ -310,3 +310,102 @@ func TestStageRunFails(t *testing.T) {
 		t.Errorf("Stage = %q, %v; want nothing staged and context.Canceled", s.ID, err)
 	}
 }
+
+// countingStager stages into a Pending and counts the fragments it is
+// handed.
+type countingStager struct {
+	p     *merge.Pending
+	calls int
+}
+
+func (c *countingStager) Stage(frag importer.Fragment, source string) (merge.Staged, error) {
+	c.calls++
+	return c.p.Stage(frag, source)
+}
+
+func TestInterruptedDiscoveryRunStagesNothing(t *testing.T) {
+	req.Verifies(t, "NETMAP-R98")
+
+	partial := importer.Fragment{Nodes: []importer.NodeEntry{{
+		Node:  graph.Node{ID: "n", Type: "server", Layer: graph.Physical},
+		Attrs: []graph.AttrValue{{Name: "hostname", State: graph.Observed, Value: "web01", Source: "discovery:fake"}},
+	}}}
+	failed := []discovery.DeviceError{{Address: spineAddr, Err: errNoAnswer}}
+	errAgent := errors.New("agent closed the session")
+
+	tests := []struct {
+		name   string
+		run    func(ctx context.Context, cancel context.CancelFunc) (discovery.Result, error)
+		reason discovery.Reason
+		err    error
+	}{
+		{
+			name: "cancelled",
+			run: func(ctx context.Context, cancel context.CancelFunc) (discovery.Result, error) {
+				cancel()
+				return discovery.Result{Fragment: partial, Errors: failed}, ctx.Err()
+			},
+			reason: discovery.Cancelled,
+			err:    context.Canceled,
+		},
+		{
+			name: "cancelled but the run reports no error",
+			run: func(_ context.Context, cancel context.CancelFunc) (discovery.Result, error) {
+				cancel()
+				return discovery.Result{Fragment: partial, Errors: failed}, nil
+			},
+			reason: discovery.Cancelled,
+			err:    context.Canceled,
+		},
+		{
+			name: "error",
+			run: func(context.Context, context.CancelFunc) (discovery.Result, error) {
+				return discovery.Result{Fragment: partial, Errors: failed}, errAgent
+			},
+			reason: discovery.Failed,
+			err:    errAgent,
+		},
+		{
+			name: "nothing found",
+			run: func(context.Context, context.CancelFunc) (discovery.Result, error) {
+				return discovery.Result{Errors: failed}, nil
+			},
+			reason: discovery.NothingFound,
+			err:    discovery.ErrNothingFound,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g, reg := newGraph(t)
+			st := &countingStager{p: merge.NewPending(g, reg)}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			run := runFunc(func(ctx context.Context) (discovery.Result, error) { return tt.run(ctx, cancel) })
+
+			s, errs, err := discovery.Stage(ctx, st, run)
+			if s.ID != "" || st.calls != 0 {
+				t.Errorf("Stage staged %q after %d stage calls; want nothing staged", s.ID, st.calls)
+			}
+			if !errors.Is(err, tt.err) {
+				t.Errorf("Stage error = %v; want %v", err, tt.err)
+			}
+			if got := discovery.Why(err); got != tt.reason {
+				t.Errorf("Why(%v) = %q; want %q", err, got, tt.reason)
+			}
+			checkDeviceErrors(t, errs)
+		})
+	}
+
+	t.Run("finished", func(t *testing.T) {
+		g, reg := newGraph(t)
+		st := &countingStager{p: merge.NewPending(g, reg)}
+		s, errs, err := discovery.Stage(t.Context(), st, snmpRun())
+		if err != nil || discovery.Why(err) != "" {
+			t.Fatalf("Stage: %v (reason %q); want a staged import", err, discovery.Why(err))
+		}
+		if _, err := st.p.Get(s.ID); err != nil {
+			t.Errorf("Get(%q): %v; want the staged import", s.ID, err)
+		}
+		checkDeviceErrors(t, errs)
+	})
+}
