@@ -130,15 +130,15 @@ func TestMisfitsAndSetType(t *testing.T) {
 			{"c", "router", ErrLayerMismatch},
 			{"a", "box", ErrLayerMismatch},
 		} {
-			if err := g.SetType(ID(tc.id), tc.typeName); !errors.Is(err, tc.err) {
+			if err := g.SetType(ID(tc.id), tc.typeName, "user:test"); !errors.Is(err, tc.err) {
 				t.Errorf("SetType(%s, %s) = %v, want %v", tc.id, tc.typeName, err, tc.err)
 			}
 		}
 		defs.nodes["strict"] = typeDef{Physical, []string{"serial"}, []string{"serial", "asn"}}
-		if err := g.SetType("a", "strict"); !errors.Is(err, ErrUndeclaredAttribute) {
+		if err := g.SetType("a", "strict", "user:test"); !errors.Is(err, ErrUndeclaredAttribute) {
 			t.Errorf("SetType to a type without the attribute note = %v, want ErrUndeclaredAttribute", err)
 		}
-		if err := g.SetType("b", "strict"); !errors.Is(err, ErrMissingRequired) {
+		if err := g.SetType("b", "strict", "user:test"); !errors.Is(err, ErrMissingRequired) {
 			t.Errorf("SetType to a type requiring asn = %v, want ErrMissingRequired", err)
 		}
 		if n, _ := g.Node("a"); n.Type != "box" {
@@ -148,7 +148,7 @@ func TestMisfitsAndSetType(t *testing.T) {
 
 	clock = clock.Add(time.Hour)
 	t.Run("a misfit can be given another type", func(t *testing.T) {
-		must(g.SetType("a", "router"))
+		must(g.SetType("a", "router", "user:test"))
 		if n, _ := g.Node("a"); n.Type != "router" {
 			t.Errorf("node a has type %q, want router", n.Type)
 		}
@@ -159,12 +159,12 @@ func TestMisfitsAndSetType(t *testing.T) {
 			t.Errorf("link l = %+v, want it to end at a", l)
 		}
 		before := records
-		must(g.SetType("a", "router"))
+		must(g.SetType("a", "router", "user:test"))
 		if len(records) != len(before) {
 			t.Errorf("giving node a its own type recorded %+v", records[len(before):])
 		}
 		changes := g.Changes(clock.Add(-time.Minute), clock)
-		wantChange := Change{Kind: Changed, Subject: SubjectType, At: clock, ID: "a", Old: "box", New: "router"}
+		wantChange := Change{Kind: Changed, Subject: SubjectType, At: clock, Source: "user:test", ID: "a", Old: "box", New: "router"}
 		if len(changes) != 1 || changes[0] != wantChange {
 			t.Errorf("Changes = %+v, want %+v", changes, wantChange)
 		}

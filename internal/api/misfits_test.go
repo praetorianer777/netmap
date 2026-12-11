@@ -216,10 +216,14 @@ func TestMisfitElementsListedAndFixable(t *testing.T) {
 		var retyped []string
 		for _, x := range ch.Changes {
 			if x.Subject == graph.SubjectType {
-				retyped = append(retyped, string(x.ID)+":"+x.Old+"->"+x.New)
+				retyped = append(retyped, string(x.ID)+":"+x.Old+"->"+x.New+" by "+x.Source)
 			}
 		}
-		want := []string{"vm1:lab-vm->lab-instance", "cable1:lab-cable->lab-fibre", "box1:lab-box->lab-device"}
+		want := []string{
+			"vm1:lab-vm->lab-instance by " + LocalUser,
+			"cable1:lab-cable->lab-fibre by " + LocalUser,
+			"box1:lab-box->lab-device by " + LocalUser,
+		}
 		if !jsonEqual(t, retyped, want) {
 			t.Errorf("type changes = %q, want %q", retyped, want)
 		}

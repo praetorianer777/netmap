@@ -23,9 +23,10 @@ const (
 
 // change is one accepted modification of the graph. Only the fields of its
 // kind are set: node or link with their initial attrs, upper and lower, id,
-// key and value, location, id and place, or id and typeName. A removal
-// sets only what names its subject: id for a node or link, upper and
-// lower, or id and key.
+// key and value, location, id and place, or id and typeName. Rides-over,
+// placement and type changes also set source, the others carry theirs in
+// node, link, location or value. A removal sets only what names its
+// subject: id for a node or link, upper and lower, or id and key.
 type change struct {
 	kind         changeKind
 	at           time.Time
@@ -38,6 +39,7 @@ type change struct {
 	location     Location
 	place        ID
 	typeName     string
+	source       string
 	attrs        map[attrKey]Value
 }
 
@@ -61,6 +63,7 @@ func (g *Graph) apply(c change) {
 	case rideAdded:
 		addEdge(g.over, c.upper, c.lower)
 		addEdge(g.under, c.lower, c.upper)
+		g.rideSource[[2]ID{c.upper, c.lower}] = c.source
 	case attrSet:
 		if g.attrs[c.id] == nil {
 			g.attrs[c.id] = map[attrKey]Value{}
@@ -69,7 +72,7 @@ func (g *Graph) apply(c change) {
 	case locationAdded:
 		g.locations[c.location.ID] = c.location
 	case nodePlaced:
-		g.place(c.id, c.place)
+		g.place(c.id, c.place, c.source)
 	case nodeRemoved:
 		delete(g.nodes, c.id)
 		g.dropElement(c.id)
@@ -79,6 +82,7 @@ func (g *Graph) apply(c change) {
 	case rideRemoved:
 		removeEdge(g.over, c.upper, c.lower)
 		removeEdge(g.under, c.lower, c.upper)
+		delete(g.rideSource, [2]ID{c.upper, c.lower})
 	case attrRemoved:
 		delete(g.attrs[c.id], c.key)
 	case typeChanged:
@@ -111,8 +115,8 @@ func (g *Graph) changeTime() time.Time {
 }
 
 // At returns a new graph holding the state of g as of t: every change made
-// at or before t, with attribute values carrying their original source and
-// time. The returned graph accepts the same types as g. Changes to it do
+// at or before t, with elements, relations, locations, placements and
+// attribute values carrying their original source, and values their time. The returned graph accepts the same types as g. Changes to it do
 // not affect g and vice versa. For a t after the latest change, At returns
 // a copy of the current state.
 //

@@ -35,6 +35,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -98,6 +101,9 @@
               }
             }
           },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
           "429": {
             "description": "Too many failed sign-ins from this address; the header Retry-After says after how many seconds to try again.",
             "content": {
@@ -144,6 +150,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       },
@@ -164,6 +173,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -193,6 +205,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -221,6 +236,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -249,6 +267,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -298,6 +319,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -370,14 +394,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than 8 MiB.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "500": {
             "description": "The node was placed but the change could not be saved.",
@@ -396,7 +413,7 @@
       "put": {
         "operationId": "setNodeType",
         "summary": "Give a node another type.",
-        "description": "Lets a node that no longer fits its type, as GET /misfits lists it, fit again. The node keeps its ID, layer, values, relations and location; the new type must be a node type on the node's layer that declares every attribute the node holds, accepts its values and finds a value that is not empty for each attribute it requires. Values that stand in the way can be removed or set first. Giving the node the type it has changes nothing. The change is recorded in the graph's history as a changed type. The body may hold at most 8 MiB (8388608 bytes).",
+        "description": "Lets a node that no longer fits its type, as GET /misfits lists it, fit again. The node keeps its ID, layer, values, relations and location; the new type must be a node type on the node's layer that declares every attribute the node holds, accepts its values and finds a value that is not empty for each attribute it requires. Values that stand in the way can be removed or set first. Giving the node the type it has changes nothing. The change is recorded in the graph's history as a changed type, with the signed-in user, or user:local when signing in is off, as its source. The body may hold at most 8 MiB (8388608 bytes).",
         "parameters": [
           {
             "name": "id",
@@ -460,14 +477,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than 8 MiB.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "422": {
             "description": "The node cannot take the type: it is not a node type, it is on another layer, or the node's values do not fit it. The error says which.",
@@ -537,6 +547,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -545,7 +558,7 @@
       "put": {
         "operationId": "setLinkType",
         "summary": "Give a link another type.",
-        "description": "Lets a link that no longer fits its type, as GET /misfits lists it, fit again. The link keeps its ID, layer, values, relations; the new type must be a link type on the link's layer that declares every attribute the link holds, accepts its values and finds a value that is not empty for each attribute it requires. Values that stand in the way can be removed or set first. Giving the link the type it has changes nothing. The change is recorded in the graph's history as a changed type. The body may hold at most 8 MiB (8388608 bytes).",
+        "description": "Lets a link that no longer fits its type, as GET /misfits lists it, fit again. The link keeps its ID, layer, values, relations; the new type must be a link type on the link's layer that declares every attribute the link holds, accepts its values and finds a value that is not empty for each attribute it requires. Values that stand in the way can be removed or set first. Giving the link the type it has changes nothing. The change is recorded in the graph's history as a changed type, with the signed-in user, or user:local when signing in is off, as its source. The body may hold at most 8 MiB (8388608 bytes).",
         "parameters": [
           {
             "name": "id",
@@ -609,14 +622,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than 8 MiB.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "422": {
             "description": "The link cannot take the type: it is not a link type, it is on another layer, or the link's values do not fit it. The error says which.",
@@ -666,6 +672,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       },
@@ -735,14 +744,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than 8 MiB.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "500": {
             "description": "The location was created but could not be saved.",
@@ -814,6 +816,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -822,7 +827,7 @@
       "get": {
         "operationId": "getDrift",
         "summary": "Attributes whose intended and observed values differ, optionally narrowed to some elements, layers or attributes.",
-        "description": "Lists every attribute of a node or link that has both an intended and an observed value that do not denote the same value of the attribute's value type, ordered by element id and then attribute name. Each of the parameters element, layer and attr may be given several times. Several values of one parameter widen the list (OR); different parameters narrow it (AND): layer=l2&layer=l3&attr=mtu lists MTU drift of elements on l2 or l3. Without parameters all drift is listed. An element id or attribute name the graph does not hold matches nothing.",
+        "description": "Lists every attribute of a node or link that has both an intended and an observed value that do not denote the same value of the attribute's value type, and every attribute whose observed value is malformed, with or without an intended value, ordered by element id and then attribute name. Each of the parameters element, layer and attr may be given several times. Several values of one parameter widen the list (OR); different parameters narrow it (AND): layer=l2&layer=l3&attr=mtu lists MTU drift of elements on l2 or l3. Without parameters all drift is listed. An element id or attribute name the graph does not hold matches nothing.",
         "parameters": [
           {
             "name": "element",
@@ -897,6 +902,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -926,6 +934,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -1076,7 +1087,7 @@
             }
           },
           "409": {
-            "description": "Several importers recognise the input equally well; name one with format.",
+            "description": "Several importers recognise the input equally well, so netmap picks none by itself. The code is importer_needed and candidates names the tied importers: let the user choose one and post the input again with it as format.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1086,14 +1097,7 @@
             }
           },
           "413": {
-            "description": "The request body is larger than 8 MiB.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "422": {
             "description": "The input cannot be imported as it stands. With the code host_needed the input does not name its host and the request gave none: post it again with host. With the code host_mismatch the input names a different host than host. With the code host_not_taken the format reads its host from the input and takes no host. Without a code the input cannot be merged into the graph, for example because an element matches several graph elements.",
@@ -1153,6 +1157,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       },
@@ -1193,6 +1200,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -1237,7 +1247,7 @@
             }
           },
           "409": {
-            "description": "The graph or the types changed since the preview, so nothing was applied and the import is no longer pending. Post the input again for a fresh preview.",
+            "description": "The graph or the types changed since the preview, so nothing was applied and the import is no longer pending. The code is preview_outdated. Post the input again for a fresh preview.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1245,6 +1255,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "500": {
             "description": "Applying failed part way, or the import was applied but could not be saved to the history on disk.",
@@ -1324,14 +1337,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than 8 MiB.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -1381,6 +1387,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       },
@@ -1439,6 +1448,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -1468,6 +1480,9 @@
                 }
               }
             }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       },
@@ -1510,14 +1525,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than 8 MiB.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "500": {
             "description": "The positions could not be saved; none of them was stored.",
@@ -1548,7 +1556,8 @@
             "enum": [
               "host_needed",
               "host_mismatch",
-              "host_not_taken"
+              "host_not_taken",
+              "preview_outdated"
             ],
             "description": "Names the error for a program to act on. Absent for most errors."
           }
@@ -1565,6 +1574,13 @@
             "type": "string",
             "description": "What went wrong, for a person to read."
           },
+          "code": {
+            "type": "string",
+            "enum": [
+              "importer_needed"
+            ],
+            "description": "Names the error for a program to act on."
+          },
           "candidates": {
             "type": "array",
             "items": {
@@ -1575,6 +1591,7 @@
         },
         "required": [
           "error",
+          "code",
           "candidates"
         ]
       },
@@ -1782,6 +1799,10 @@
           "layer": {
             "$ref": "#/components/schemas/Layer"
           },
+          "source": {
+            "type": "string",
+            "description": "Importer, collector or person that added the element, such as \"importer:netplan\" or \"user:alice\"; \"unknown\" for one added before netmap recorded the source."
+          },
           "attrs": {
             "type": "array",
             "items": {
@@ -1796,17 +1817,30 @@
             },
             "description": "IDs of the elements this one rides over, sorted."
           },
+          "ridesOverSources": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "For each element in ridesOver, keyed by its ID, the importer, collector or person that recorded the relation; \"unknown\" for one recorded before netmap recorded the source."
+          },
           "location": {
             "type": "string",
             "description": "ID of the location the node is placed in; absent when it is placed nowhere. See GET /locations."
+          },
+          "locationSource": {
+            "type": "string",
+            "description": "Importer, collector or person that placed the node in its location; \"unknown\" for a placement made before netmap recorded the source. Absent when the node is placed nowhere."
           }
         },
         "required": [
           "id",
           "type",
           "layer",
+          "source",
           "attrs",
-          "ridesOver"
+          "ridesOver",
+          "ridesOverSources"
         ]
       },
       "Link": {
@@ -1822,6 +1856,10 @@
           "layer": {
             "$ref": "#/components/schemas/Layer"
           },
+          "source": {
+            "type": "string",
+            "description": "Importer, collector or person that added the element, such as \"importer:netplan\" or \"user:alice\"; \"unknown\" for one added before netmap recorded the source."
+          },
           "attrs": {
             "type": "array",
             "items": {
@@ -1836,6 +1874,13 @@
             },
             "description": "IDs of the elements this one rides over, sorted."
           },
+          "ridesOverSources": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "For each element in ridesOver, keyed by its ID, the importer, collector or person that recorded the relation; \"unknown\" for one recorded before netmap recorded the source."
+          },
           "a": {
             "type": "string",
             "description": "ID of the node at one end."
@@ -1849,8 +1894,10 @@
           "id",
           "type",
           "layer",
+          "source",
           "attrs",
           "ridesOver",
+          "ridesOverSources",
           "a",
           "b"
         ]
@@ -1888,11 +1935,16 @@
           "parent": {
             "type": "string",
             "description": "ID of the location one level above; absent for a region."
+          },
+          "source": {
+            "type": "string",
+            "description": "Importer, collector or person that added the location, such as \"user:alice\", or \"user:local\" when signing in is off; \"unknown\" for one added before netmap recorded the source."
           }
         },
         "required": [
           "id",
-          "level"
+          "level",
+          "source"
         ]
       },
       "NewLocation": {
@@ -1977,6 +2029,10 @@
             "type": "string",
             "format": "date-time",
             "description": "When the graph stored the value."
+          },
+          "malformed": {
+            "type": "string",
+            "description": "Why the value does not match the value type its attribute declares; absent when it matches. Observed values are kept even when malformed; intended values are refused."
           }
         },
         "required": [
@@ -2073,6 +2129,13 @@
             "type": "string",
             "description": "Graph ID of a link's second end; absent for nodes."
           },
+          "matchedBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Attributes of the identity key by which an element the import changes was recognised, such as [\"hostname\", \"site\"]; absent for add."
+          },
           "values": {
             "type": "array",
             "items": {
@@ -2109,6 +2172,10 @@
           "new": {
             "$ref": "#/components/schemas/SourcedValue",
             "description": "Value the import sets."
+          },
+          "contradictsIdentity": {
+            "type": "boolean",
+            "description": "True for a change of an attribute of another identity key than matchedBy: the import says the element is the stored one but gives a different value for something that also identifies it, such as another serial number. This can mean a replaced device or a wrong record. Absent when false."
           }
         },
         "required": [
@@ -2202,7 +2269,7 @@
           },
           "source": {
             "type": "string",
-            "description": "Importer, collector or person that made the change. For a value its source; for a node or link the source its initial values share, empty when they have none or differ; empty for rides-over relations, locations, placements and types, which record no source."
+            "description": "Importer, collector or person that made the change: who added or changed the node, link, rides-over relation, location, placement, type or value. \"unknown\" for an element, relation, location or placement added before netmap recorded its source; empty for removals."
           },
           "id": {
             "type": "string",
@@ -2254,7 +2321,7 @@
       "Drift": {
         "type": "object",
         "additionalProperties": false,
-        "description": "An attribute whose intended value differs from its observed value.",
+        "description": "An attribute whose intended value differs from its observed value, or whose observed value is malformed.",
         "properties": {
           "id": {
             "type": "string",
@@ -2265,7 +2332,8 @@
             "description": "The attribute name."
           },
           "intended": {
-            "$ref": "#/components/schemas/DatedValue"
+            "$ref": "#/components/schemas/DatedValue",
+            "description": "Absent when a malformed observed value has no intended value beside it."
           },
           "observed": {
             "$ref": "#/components/schemas/DatedValue"
@@ -2274,7 +2342,6 @@
         "required": [
           "id",
           "name",
-          "intended",
           "observed"
         ]
       },
@@ -2293,6 +2360,10 @@
             "type": "string",
             "format": "date-time",
             "description": "When the graph stored the value."
+          },
+          "malformed": {
+            "type": "string",
+            "description": "Why the value does not match the value type its attribute declares; absent when it matches. Observed values are kept even when malformed; intended values are refused."
           }
         },
         "required": [
@@ -2638,6 +2709,18 @@
           }
         },
         "additionalProperties": false
+      }
+    },
+    "responses": {
+      "PayloadTooLarge": {
+        "description": "The request body is larger than 8 MiB. Nothing was read or changed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
       }
     },
     "securitySchemes": {

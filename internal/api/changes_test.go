@@ -27,13 +27,13 @@ func TestChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []graph.ID{"sw1", "sw2"} {
-		err := s.g.AddNode(graph.Node{ID: id, Type: "switch", Layer: graph.Physical},
+		err := s.g.AddNode(graph.Node{ID: id, Type: "switch", Layer: graph.Physical, Source: "test"},
 			graph.AttrValue{Name: "hostname", State: graph.Observed, Value: string(id), Source: "test"})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.g.Place("sw1", "eu"); err != nil {
+	if err := s.g.Place("sw1", "eu", "user:test"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.g.SetAttr("sw1", graph.Observed, "hostname", "core1", "user:alice"); err != nil {
@@ -44,12 +44,12 @@ func TestChanges(t *testing.T) {
 	var got changesJSON
 	c.do(http.MethodGet, query(start, end), "", http.StatusOK, &got)
 	want := []changeJSON{
-		{Kind: graph.Added, Subject: graph.SubjectLocation, ID: "eu"},
+		{Kind: graph.Added, Subject: graph.SubjectLocation, Source: graph.UnknownSource, ID: "eu"},
 		{Kind: graph.Added, Subject: graph.SubjectNode, Source: "test", ID: "sw1"},
 		{Kind: graph.Added, Subject: graph.SubjectValue, Source: "test", ID: "sw1", Name: "hostname", State: graph.Observed, New: "sw1"},
 		{Kind: graph.Added, Subject: graph.SubjectNode, Source: "test", ID: "sw2"},
 		{Kind: graph.Added, Subject: graph.SubjectValue, Source: "test", ID: "sw2", Name: "hostname", State: graph.Observed, New: "sw2"},
-		{Kind: graph.Added, Subject: graph.SubjectPlacement, ID: "sw1", New: "eu"},
+		{Kind: graph.Added, Subject: graph.SubjectPlacement, Source: "user:test", ID: "sw1", New: "eu"},
 		{Kind: graph.Changed, Subject: graph.SubjectValue, Source: "user:alice", ID: "sw1", Name: "hostname", State: graph.Observed, Old: "sw1", New: "core1"},
 	}
 	if len(got.Changes) != len(want) {

@@ -99,7 +99,8 @@ func (g *Graph) problems(id ID, typeName string, layer Layer, defined bool) []Pr
 }
 
 // SetType gives the node or link id the type typeName, so that an element
-// whose type was removed or changed can fit again. The element keeps its
+// whose type was removed or changed can fit again, and records source as
+// who changed it; an empty source is stored as UnknownSource. The element keeps its
 // ID, layer, values, links, relations and placement. It changes nothing
 // and returns ErrUnknownElement when id is not in the graph,
 // ErrUndefinedType when typeName is not a type of the element's kind,
@@ -109,7 +110,7 @@ func (g *Graph) problems(id ID, typeName string, layer Layer, defined bool) []Pr
 // element holds no value that is not empty for an attribute typeName
 // requires; values can be removed or set before. Giving an element the
 // type it has records nothing.
-func (g *Graph) SetType(id ID, typeName string) error {
+func (g *Graph) SetType(id ID, typeName, source string) error {
 	var kind string
 	var layer Layer
 	var defined bool
@@ -139,6 +140,6 @@ func (g *Graph) SetType(id ID, typeName string) error {
 	if g.typeOf(id) == typeName {
 		return nil
 	}
-	g.commit(change{kind: typeChanged, at: g.changeTime(), id: id, typeName: typeName})
+	g.commit(change{kind: typeChanged, at: g.changeTime(), id: id, typeName: typeName, source: sourceOr(source)})
 	return nil
 }

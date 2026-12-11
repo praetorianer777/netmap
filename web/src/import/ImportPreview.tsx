@@ -42,6 +42,16 @@ function describeValue(v: ValuePreview): string {
 	}
 }
 
+function Contradiction({ el }: { el: ElementPreview }) {
+	const by = el.matchedBy?.join(" and ") ?? "its identity";
+	return (
+		<span role="alert" className="block pl-4 font-sans text-red-800">
+			Contradicts the identity: recognised by {by}, but this identifying
+			value differs. It may be a replaced device or a wrong record.
+		</span>
+	);
+}
+
 function Element({ el }: { el: ElementPreview }) {
 	const name = `${actionLabels[el.action]} ${el.type} ${el.id}`;
 	return (
@@ -65,6 +75,7 @@ function Element({ el }: { el: ElementPreview }) {
 					{el.values.map((v) => (
 						<li key={`${v.name}/${v.state}`} className="font-mono">
 							<ActionLabel action={v.action} /> {describeValue(v)}
+							{v.contradictsIdentity && <Contradiction el={el} />}
 						</li>
 					))}
 				</ul>

@@ -69,7 +69,7 @@ func (s *Server) putType(w http.ResponseWriter, r *http.Request, kind graph.Subj
 	l, isLink := s.g.Link(id)
 	switch {
 	case kind == graph.SubjectNode && isNode, kind == graph.SubjectLink && isLink:
-		err = s.g.SetType(id, in.Type)
+		err = s.g.SetType(id, in.Type, s.person(r))
 	default:
 		err = fmt.Errorf("no %s %q: %w", kind, id, graph.ErrUnknownElement)
 	}

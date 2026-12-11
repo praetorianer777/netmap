@@ -4,6 +4,9 @@ types:
     kind: node
     layer: l3
     attributes:
+      - name: network
+        description: Isolated network the address belongs to, such as a site or a customer whose private addresses repeat elsewhere; "default" when none is named. Equal addresses of different networks are different nodes.
+        required: true
       - name: vrf
         description: Routing table the address lives in; "default" for the global table.
         required: true
@@ -14,4 +17,4 @@ types:
       - name: prefix
         description: Network prefix configured with the address, such as 192.0.2.0/24, which also gives the prefix length.
         type: ip-prefix
-    identity: [vrf, address]
+    identity: [network, vrf, address]
