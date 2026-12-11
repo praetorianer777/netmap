@@ -75,15 +75,26 @@ type NodeChange struct {
 	// a matched one. Values the matched node already holds with the same
 	// source are left out.
 	Attrs []graph.AttrValue
+	// MatchedBy names the attributes of the first identity key by which the
+	// fragment node matched Node; it is nil for a new node.
+	MatchedBy []string
+	// Contradicts lists the values of Attrs for an attribute of an identity
+	// key the node did not match by that replace a different value Node
+	// holds in the same state, such as another serial number for a switch
+	// matched by hostname and site. They hint that the fragment describes
+	// a replaced device or that a record is wrong.
+	Contradicts []graph.AttrValue
 }
 
 // LinkChange is a link that merging adds or changes. Its fields mean what
 // they mean in NodeChange; Link.A and Link.B are graph IDs.
 type LinkChange struct {
-	From  graph.ID
-	New   bool
-	Link  graph.Link
-	Attrs []graph.AttrValue
+	From        graph.ID
+	New         bool
+	Link        graph.Link
+	Attrs       []graph.AttrValue
+	MatchedBy   []string
+	Contradicts []graph.AttrValue
 }
 
 // RidesOver is a rides-over relation between graph elements that merging
@@ -136,6 +147,12 @@ func (p Plan) Empty() bool {
 // when two fragment elements of one type share the values of an identity
 // key (ErrDuplicateIdentity), or when a fragment element gives no identity
 // key completely (ErrNoIdentity).
+//
+// A matched element may give a value for an attribute of another identity
+// key than the one it matched by that differs from the value the graph
+// holds in the same state. Compute does not refuse it but lists it in
+// Contradicts, so that the preview shows the contradiction before the
+// value is replaced.
 func Compute(g *graph.Graph, reg *types.Registry, frag importer.Fragment) (Plan, error) {
 	c := &computer{
 		g:       g,
@@ -247,7 +264,8 @@ func (c *computer) node(e importer.NodeEntry) error {
 	}
 	existing, _ := c.g.Node(match)
 	c.p.IDs[n.ID] = match
-	c.p.Nodes = append(c.p.Nodes, NodeChange{From: n.ID, Node: existing, Attrs: c.changed(match, e.Attrs)})
+	by, contra := c.contradictions(t, match, e.Attrs)
+	c.p.Nodes = append(c.p.Nodes, NodeChange{From: n.ID, Node: existing, Attrs: c.changed(match, e.Attrs), MatchedBy: by, Contradicts: contra})
 	return nil
 }
 
@@ -299,7 +317,8 @@ func (c *computer) link(e importer.LinkEntry) error {
 		return err
 	}
 	c.p.IDs[l.ID] = match
-	c.p.Links = append(c.p.Links, LinkChange{From: l.ID, Link: existing, Attrs: c.changed(match, attrs)})
+	by, contra := c.contradictions(t, match, attrs)
+	c.p.Links = append(c.p.Links, LinkChange{From: l.ID, Link: existing, Attrs: c.changed(match, attrs), MatchedBy: by, Contradicts: contra})
 	return nil
 }
 
@@ -555,6 +574,34 @@ func (c *computer) checkRequired(from, id graph.ID, t types.Type, attrs []graph.
 		}
 	}
 	return nil
+}
+
+// contradictions returns the first identity key by which the fragment
+// element giving attrs matches the graph element id, and the values of
+// attrs for an attribute of a key it does not match by that replace a
+// different value that is not empty in the same state.
+func (c *computer) contradictions(t types.Type, id graph.ID, attrs []graph.AttrValue) ([]string, []graph.AttrValue) {
+	fid := identityOf(t, attrs)
+	gid := c.graphIdentity(id, t)
+	var matched [][]string
+	for _, key := range t.Identity {
+		if fid.sharesKey(gid, key) {
+			matched = append(matched, key)
+		}
+	}
+	if len(matched) == 0 {
+		return nil, nil
+	}
+	var out []graph.AttrValue
+	for _, a := range attrs {
+		if a.Value == "" || !identityAttr(t, a.Name) || slices.ContainsFunc(matched, func(key []string) bool { return slices.Contains(key, a.Name) }) {
+			continue
+		}
+		if v, ok := c.g.Attr(id, a.State, a.Name); ok && v.Value != "" && v.Value != a.Value {
+			out = append(out, a)
+		}
+	}
+	return slices.Clone(matched[0]), out
 }
 
 // changed returns the values of attrs that differ in value or source from
