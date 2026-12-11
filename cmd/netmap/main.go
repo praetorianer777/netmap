@@ -11,11 +11,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/praetorianer777/netmap/internal/api"
+	"github.com/praetorianer777/netmap/internal/auth"
 	"github.com/praetorianer777/netmap/internal/graph"
 	"github.com/praetorianer777/netmap/internal/importer"
 	_ "github.com/praetorianer777/netmap/internal/importer/bpftool"
@@ -54,7 +56,13 @@ type config struct {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Args[1:], os.Stderr); err != nil {
+	var err error
+	if len(os.Args) > 1 && os.Args[1] == "user" {
+		err = runUser(os.Args[2:], os.Stdin, os.Stderr)
+	} else {
+		err = run(ctx, os.Args[1:], os.Stderr)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "netmap:", err)
 		os.Exit(1)
 	}
@@ -97,11 +105,17 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 
 // newServer serves the web interface, the API under /api/ and /healthz.
 // The API serves the graph and node positions of st, saves the graph after
-// each confirmed import and the positions after each change to them.
-func newServer(live *types.Live, st *store.Store) http.Handler {
+// each confirmed import and the positions after each change to them. When
+// signIn is not nil, the API answers only requests signed in with it; the
+// web interface's files and /healthz hold nothing of the graph and answer
+// everyone, so that a browser can load the sign-in form.
+func newServer(live *types.Live, st *store.Store, signIn *auth.Auth) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", web.Handler())
 	apiHandler := api.NewForGraph(st.Graph(), live, importer.Default(), st.Sync)
+	if signIn != nil {
+		apiHandler.RequireSignIn(signIn)
+	}
 	stored := st.Positions()
 	initial := make(map[graph.ID]api.Position, len(stored))
 	for id, p := range stored {
@@ -158,8 +172,16 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: newServer(live, st), ReadHeaderTimeout: 10 * time.Second}
+	signIn, err := signInFor(ln.Addr(), cfg.dataDir)
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	srv := &http.Server{Handler: newServer(live, st, signIn), ReadHeaderTimeout: 10 * time.Second}
 	fmt.Fprintf(out, "netmap listening on http://%s\n", ln.Addr())
+	if signIn != nil {
+		fmt.Fprintf(out, "netmap: other machines can reach %s; sign-in required, users in %s\n", ln.Addr(), filepath.Join(cfg.dataDir, auth.UsersFileName))
+	}
 	r := live.Registry()
 	fmt.Fprintf(out, "netmap: %d types, watching %s\n", len(r.NodeTypes())+len(r.LinkTypes()), cfg.typesDir)
 	fmt.Fprintf(out, "netmap: history in %s\n", st.Path())
@@ -188,6 +210,23 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// signInFor returns nil when addr is loopback and the sign-in for the
+// users in dataDir otherwise. It refuses an address other machines can
+// reach while there is no user to sign in with.
+func signInFor(addr net.Addr, dataDir string) (*auth.Auth, error) {
+	if isLoopback(addr) {
+		return nil, nil
+	}
+	n, err := auth.CountUsers(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, fmt.Errorf("listening on %s lets other machines reach netmap, which then requires signing in, but %s holds no user; add one with: netmap user add --data-dir %s <name>", addr, dataDir, dataDir)
+	}
+	return auth.New(dataDir), nil
 }
 
 func openTypes(cfg config) (*types.Live, error) {
