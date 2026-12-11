@@ -1,5 +1,6 @@
 // Package api serves netmap's HTTP API under Prefix: the graph, its
-// locations, the changes made to it and its drift, the types it accepts, the
+// locations, the changes made to it and its drift, the elements that no
+// longer fit their types, the types it accepts, the
 // importers, imports that wait in a preview until a person confirms or
 // discards them, discovery runs that stage such imports, and where the map
 // places each node. The embedded OpenAPI
@@ -67,6 +68,9 @@ var routes = []route{
 	{http.MethodGet, "/locations", (*Server).getLocations},
 	{http.MethodPost, "/locations", (*Server).postLocation},
 	{http.MethodPut, "/nodes/{id}/location", (*Server).putNodeLocation},
+	{http.MethodPut, "/nodes/{id}/type", (*Server).putNodeType},
+	{http.MethodPut, "/links/{id}/type", (*Server).putLinkType},
+	{http.MethodGet, "/misfits", (*Server).getMisfits},
 	{http.MethodGet, "/changes", (*Server).getChanges},
 	{http.MethodGet, "/drift", (*Server).getDrift},
 	{http.MethodPost, "/imports", (*Server).postImport},

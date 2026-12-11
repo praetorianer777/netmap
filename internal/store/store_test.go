@@ -104,6 +104,7 @@ func TestHistorySurvivesRestart(t *testing.T) {
 	must(t, g.SetAttr("sw1", graph.Intended, "mtu", "9216", "user:bob"))
 	must(t, g.Place("sw1", "fra"))
 	must(t, g.Place("sw2", "fra"))
+	must(t, g.SetType("sw1", "router"))
 
 	clock = ts[4]
 	must(t, g.RemoveRidesOver("tunnel", "cable1"))

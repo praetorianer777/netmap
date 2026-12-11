@@ -18,12 +18,14 @@ const (
 	linkRemoved
 	rideRemoved
 	attrRemoved
+	typeChanged
 )
 
 // change is one accepted modification of the graph. Only the fields of its
 // kind are set: node or link with their initial attrs, upper and lower, id,
-// key and value, location, or id and place. A removal sets only what names
-// its subject: id for a node or link, upper and lower, or id and key.
+// key and value, location, id and place, or id and typeName. A removal
+// sets only what names its subject: id for a node or link, upper and
+// lower, or id and key.
 type change struct {
 	kind         changeKind
 	at           time.Time
@@ -35,6 +37,7 @@ type change struct {
 	value        Value
 	location     Location
 	place        ID
+	typeName     string
 	attrs        map[attrKey]Value
 }
 
@@ -78,6 +81,14 @@ func (g *Graph) apply(c change) {
 		removeEdge(g.under, c.lower, c.upper)
 	case attrRemoved:
 		delete(g.attrs[c.id], c.key)
+	case typeChanged:
+		if n, ok := g.nodes[c.id]; ok {
+			n.Type = c.typeName
+			g.nodes[c.id] = n
+		} else if l, ok := g.links[c.id]; ok {
+			l.Type = c.typeName
+			g.links[c.id] = l
+		}
 	}
 	g.history = append(g.history, c)
 }

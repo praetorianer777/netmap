@@ -27,6 +27,8 @@ const (
 	SubjectLocation  Subject = "location"
 	// SubjectPlacement is a node placed in or moved to a location.
 	SubjectPlacement Subject = "placement"
+	// SubjectType is a node or link given another type.
+	SubjectType Subject = "type"
 )
 
 // Change is one recorded modification of the graph, as Changes lists it.
@@ -38,10 +40,10 @@ type Change struct {
 	// Source names the importer, collector or person that made the change.
 	// It is the value's source for a value. For a node or link it is the
 	// source its initial values share, and empty when they have none or
-	// differ. Rides-over relations, locations and placements record no
-	// source, so it is empty for them.
+	// differ. Rides-over relations, locations, placements and types record
+	// no source, so it is empty for them.
 	Source string
-	// ID is the node or link for a node, link or value, the upper element
+	// ID is the node or link for a node, link, value or type, the upper element
 	// for rides-over, the location for a location, and the node for a
 	// placement.
 	ID ID
@@ -51,7 +53,8 @@ type Change struct {
 	Name  string
 	State State
 	// Old and New are the value before and after the change for a value,
-	// and the location before and after for a placement. Old is empty for
+	// the location before and after for a placement, and the type before
+	// and after for a type. Old is empty for
 	// Added and New for Removed.
 	Old, New string
 }
@@ -63,13 +66,15 @@ type Change struct {
 // set several times in the interval is listed each time, not as one net
 // change. A removed node or link is listed first, followed by one removed
 // value for each value it held, ordered like added ones, and for a node by
-// its removed placement. Removals record no source, so Source is empty for
+// its removed placement. A node or link given another type is listed as a
+// changed type. Removals record no source, so Source is empty for
 // them. The result is ordered by time and, within the same time, by the
 // order the changes were made. It is empty when from is not before to.
 func (g *Graph) Changes(from, to time.Time) []Change {
 	var out []Change
 	values := map[ID]map[attrKey]Value{}
 	placed := map[ID]ID{}
+	typeOf := map[ID]string{}
 	for _, c := range g.history {
 		in := c.at.After(from) && !c.at.After(to)
 		switch c.kind {
@@ -77,6 +82,10 @@ func (g *Graph) Changes(from, to time.Time) []Change {
 			id, subject := c.node.ID, SubjectNode
 			if c.kind == linkAdded {
 				id, subject = c.link.ID, SubjectLink
+			}
+			typeOf[id] = c.node.Type
+			if c.kind == linkAdded {
+				typeOf[id] = c.link.Type
 			}
 			if c.attrs != nil {
 				values[id] = maps.Clone(c.attrs)
@@ -131,6 +140,13 @@ func (g *Graph) Changes(from, to time.Time) []Change {
 			}
 			delete(values, c.id)
 			delete(placed, c.id)
+			delete(typeOf, c.id)
+		case typeChanged:
+			if in {
+				out = append(out, Change{Kind: Changed, Subject: SubjectType, At: c.at, ID: c.id,
+					Old: typeOf[c.id], New: c.typeName})
+			}
+			typeOf[c.id] = c.typeName
 		case rideRemoved:
 			if in {
 				out = append(out, Change{Kind: Removed, Subject: SubjectRidesOver, At: c.at, ID: c.upper, Lower: c.lower})

@@ -19,7 +19,7 @@
 //	upper     upper element for rides-over-added and rides-over-removed
 //	lower     lower element for the same
 //	id        element for value-set, value-removed, node-placed,
-//	          node-removed and link-removed
+//	          node-removed, link-removed and type-changed
 //	attr      {"name","state","value","source"} for value-set; name and
 //	          state for value-removed
 //	attrs     list of attr objects: the initial values of node-added and
@@ -27,6 +27,8 @@
 //	location  {"id","name","level","parent"} for location-added; name is
 //	          optional, since files written before it existed lack it
 //	place     location for node-placed
+//	type      new type for type-changed; files written before elements
+//	          could be given another type have no such records
 //
 // Empty fields are left out. A store refuses to open a file with a line of
 // a version it does not know, so a later format can be introduced with a
@@ -272,10 +274,11 @@ type recordJSON struct {
 	Attrs    []attrJSON       `json:"attrs,omitempty"`
 	Location *locationJSON    `json:"location,omitempty"`
 	Place    graph.ID         `json:"place,omitempty"`
+	Type     string           `json:"type,omitempty"`
 }
 
 func encode(r graph.Record) ([]byte, error) {
-	j := recordJSON{V: Version, Kind: r.Kind, At: r.At, Upper: r.Upper, Lower: r.Lower, ID: r.ID, Place: r.Place}
+	j := recordJSON{V: Version, Kind: r.Kind, At: r.At, Upper: r.Upper, Lower: r.Lower, ID: r.ID, Place: r.Place, Type: r.Type}
 	switch r.Kind {
 	case graph.RecordNodeAdded:
 		j.Node = &nodeJSON{r.Node.ID, r.Node.Type, r.Node.Layer}
@@ -315,7 +318,7 @@ func decode(line []byte) (graph.Record, error) {
 	if j.V != Version {
 		return graph.Record{}, versionError(j.V)
 	}
-	r := graph.Record{Kind: j.Kind, At: j.At, Upper: j.Upper, Lower: j.Lower, ID: j.ID, Place: j.Place}
+	r := graph.Record{Kind: j.Kind, At: j.At, Upper: j.Upper, Lower: j.Lower, ID: j.ID, Place: j.Place, Type: j.Type}
 	if j.Node != nil {
 		r.Node = graph.Node{ID: j.Node.ID, Type: j.Node.Type, Layer: j.Node.Layer}
 	}
