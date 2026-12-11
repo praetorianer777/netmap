@@ -127,7 +127,7 @@ func TestImportPreviewConfirm(t *testing.T) {
 	}
 
 	var lldp importJSON
-	c.do(http.MethodPost, "/imports?source=lldpd:leaf1&host=leaf1", readFile(t, "../importer/lldpd/testdata/single.json"), http.StatusCreated, &lldp)
+	c.do(http.MethodPost, "/imports?source=lldpd:web01&host=web01", readFile(t, "../importer/lldpd/testdata/single.json"), http.StatusCreated, &lldp)
 	c.do(http.MethodPost, "/imports/"+lldp.ID+"/confirm", "", http.StatusNoContent, nil)
 	c.do(http.MethodGet, "/graph", "", http.StatusOK, &after)
 	if len(after.Links) == 0 {
