@@ -334,7 +334,7 @@ func (c client) send(r *http.Request, wantStatus int, out any) {
 	}
 	_, pattern := c.s.mux.Handler(r)
 	route := strings.TrimPrefix(strings.SplitN(pattern, " ", 2)[1], Prefix)
-	resp, ok := c.doc.Paths[route][strings.ToLower(method)].Responses[fmt.Sprint(rec.Code)]
+	resp, ok := c.doc.response(c.doc.Paths[route][strings.ToLower(method)], fmt.Sprint(rec.Code))
 	if !ok {
 		c.t.Fatalf("%s %s answered %d, which the OpenAPI document does not list", method, route, rec.Code)
 	}

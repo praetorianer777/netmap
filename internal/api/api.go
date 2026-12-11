@@ -135,7 +135,11 @@ func NewForGraph(g *graph.Graph, live *types.Live, importers *importer.Registry,
 	}
 	for _, rt := range routes {
 		h := rt.handle
-		s.mux.HandleFunc(rt.method+" "+Prefix+rt.path, func(w http.ResponseWriter, r *http.Request) { h(s, w, r) })
+		s.mux.HandleFunc(rt.method+" "+Prefix+rt.path, func(w http.ResponseWriter, r *http.Request) {
+			if limitBody(w, r) {
+				h(s, w, r)
+			}
+		})
 	}
 	s.mux.HandleFunc("/", s.notRouted)
 	s.handler = s.mux
@@ -143,6 +147,38 @@ func NewForGraph(g *graph.Graph, live *types.Live, importers *importer.Registry,
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+
+// limitBody answers 413 and returns false when r's body is larger than
+// MaxBodyBytes. It runs after the sign-in guard and before any handler
+// reads the body. A body of unknown length is read here in full: a
+// handler that stops at the end of the first JSON value would otherwise
+// accept any amount of trailing data.
+func limitBody(w http.ResponseWriter, r *http.Request) bool {
+	if r.ContentLength > MaxBodyBytes {
+		writeTooLarge(w)
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+	if r.ContentLength >= 0 {
+		return true
+	}
+	b, err := io.ReadAll(r.Body)
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		writeTooLarge(w)
+		return false
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "read body: "+err.Error())
+		return false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	r.ContentLength = int64(len(b))
+	return true
+}
+
+func writeTooLarge(w http.ResponseWriter) {
+	writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body larger than %d bytes", MaxBodyBytes))
+}
 
 // notRouted answers in JSON what ServeMux would answer in text: 405 with
 // an Allow header when the path is routed for other methods, else 404.
@@ -366,7 +402,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	in, err := readImportRequest(r.Header.Get("Content-Type"), http.MaxBytesReader(w, r.Body, MaxBodyBytes))
 	if err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body larger than %d bytes", MaxBodyBytes))
+			writeTooLarge(w)
 			return
 		}
 		writeError(w, http.StatusBadRequest, err.Error())
