@@ -18,8 +18,11 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -107,6 +110,8 @@ type Server struct {
 
 	// auth is nil unless RequireSignIn was called.
 	auth *auth.Auth
+	// localHosts is set by OnlyLocalHosts.
+	localHosts bool
 
 	mux     *http.ServeMux
 	handler http.Handler
@@ -138,8 +143,48 @@ func NewForGraph(g *graph.Graph, live *types.Live, importers *importer.Registry,
 		s.mux.HandleFunc(rt.method+" "+Prefix+rt.path, func(w http.ResponseWriter, r *http.Request) { h(s, w, r) })
 	}
 	s.mux.HandleFunc("/", s.notRouted)
-	s.handler = s.mux
+	cop := http.NewCrossOriginProtection()
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusForbidden, "refused a change sent from another web origin")
+	}))
+	s.handler = cop.Handler(http.HandlerFunc(s.serve))
 	return s
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if s.localHosts && !safeMethod(r.Method) && !isLocalHost(r.Host) {
+		writeError(w, http.StatusForbidden, "refused a change addressed to host "+strconv.Quote(r.Host)+": netmap listens on the local machine only")
+		return
+	}
+	if s.auth != nil {
+		s.guard(w, r)
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
+
+// OnlyLocalHosts makes requests that change data answer 403 unless their
+// Host header names the local machine: localhost or a loopback address.
+// A web page that rebinds its own DNS name to 127.0.0.1 then cannot change
+// the graph of a netmap that listens on the local machine only. Call it
+// before the Server serves.
+func (s *Server) OnlyLocalHosts() { s.localHosts = true }
+
+func safeMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
+}
+
+func isLocalHost(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	return err == nil && ip.Unmap().IsLoopback()
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
