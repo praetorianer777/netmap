@@ -6,6 +6,7 @@ import { SignInGate } from "./auth/SignInGate";
 import { DiscoverPanel } from "./discover/DiscoverPanel";
 import { ImportForm } from "./import/ImportForm";
 import { LayeredMap } from "./map/LayeredMap";
+import { MisfitPanel } from "./misfits/MisfitPanel";
 
 function App({ session, signOut }: { session: Session; signOut: () => void }) {
 	const [discovering, setDiscovering] = useState(false);
@@ -16,6 +17,7 @@ function App({ session, signOut }: { session: Session; signOut: () => void }) {
 		<div className="flex h-screen flex-col">
 			<header className="flex items-start gap-4 border-b border-slate-200 px-4 py-2">
 				<span className="font-semibold text-slate-800">netmap</span>
+				<MisfitPanel onChanged={reloadMap} />
 				<details className="ml-auto w-96 text-slate-800">
 					<summary className="cursor-pointer text-sm">Import</summary>
 					<div className="pt-2">

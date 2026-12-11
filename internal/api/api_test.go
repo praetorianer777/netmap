@@ -127,7 +127,7 @@ func TestImportPreviewConfirm(t *testing.T) {
 	}
 
 	var lldp importJSON
-	c.do(http.MethodPost, "/imports?source=lldpd:leaf1&host=leaf1", readFile(t, "../importer/lldpd/testdata/single.json"), http.StatusCreated, &lldp)
+	c.do(http.MethodPost, "/imports?source=lldpd:web01&host=web01", readFile(t, "../importer/lldpd/testdata/single.json"), http.StatusCreated, &lldp)
 	c.do(http.MethodPost, "/imports/"+lldp.ID+"/confirm", "", http.StatusNoContent, nil)
 	c.do(http.MethodGet, "/graph", "", http.StatusOK, &after)
 	if len(after.Links) == 0 {
@@ -166,7 +166,11 @@ func TestConfirmOutdatedPreview(t *testing.T) {
 	c.do(http.MethodPost, "/imports?source=netplan:web01&host=web01", input, http.StatusCreated, &first)
 	c.do(http.MethodPost, "/imports?source=netplan:web01&host=web01", input, http.StatusCreated, &second)
 	c.do(http.MethodPost, "/imports/"+first.ID+"/confirm", "", http.StatusNoContent, nil)
-	c.do(http.MethodPost, "/imports/"+second.ID+"/confirm", "", http.StatusConflict, nil)
+	var refused errorJSON
+	c.do(http.MethodPost, "/imports/"+second.ID+"/confirm", "", http.StatusConflict, &refused)
+	if refused.Code != codePreviewOutdated {
+		t.Errorf("code = %q, want %q", refused.Code, codePreviewOutdated)
+	}
 	c.do(http.MethodGet, "/imports/"+second.ID, "", http.StatusNotFound, nil)
 }
 
@@ -186,8 +190,13 @@ func TestImportErrors(t *testing.T) {
 
 	var amb ambiguousJSON
 	c.do(http.MethodPost, "/imports", "anything", http.StatusConflict, &amb)
-	if !slices.Equal(amb.Candidates, []string{"a", "b"}) {
-		t.Errorf("candidates = %v, want [a b]", amb.Candidates)
+	if !slices.Equal(amb.Candidates, []string{"a", "b"}) || amb.Code != codeImporterNeeded {
+		t.Errorf("candidates = %v, code %q; want [a b], %q", amb.Candidates, amb.Code, codeImporterNeeded)
+	}
+	var chosen importJSON
+	c.do(http.MethodPost, "/imports?format=b", "anything", http.StatusCreated, &chosen)
+	if chosen.Importer != "b" {
+		t.Errorf("importer after choosing b = %q", chosen.Importer)
 	}
 	c.do(http.MethodPost, "/imports?format=nope", "anything", http.StatusBadRequest, nil)
 	c.do(http.MethodPost, "/imports?format=bad-type", "anything", http.StatusUnprocessableEntity, nil)
@@ -334,7 +343,7 @@ func (c client) send(r *http.Request, wantStatus int, out any) {
 	}
 	_, pattern := c.s.mux.Handler(r)
 	route := strings.TrimPrefix(strings.SplitN(pattern, " ", 2)[1], Prefix)
-	resp, ok := c.doc.Paths[route][strings.ToLower(method)].Responses[fmt.Sprint(rec.Code)]
+	resp, ok := c.doc.response(c.doc.Paths[route][strings.ToLower(method)], fmt.Sprint(rec.Code))
 	if !ok {
 		c.t.Fatalf("%s %s answered %d, which the OpenAPI document does not list", method, route, rec.Code)
 	}

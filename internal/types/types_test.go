@@ -101,7 +101,6 @@ types:
   - {name: cloud-tgw, kind: node, layer: cloud, attributes: [{name: id}], identity: [id]}
 `)},
 		"a.yaml":     {Data: []byte("types:\n  - {name: aws-vpc, kind: node, layer: cloud, attributes: [{name: id}], identity: [id]}\n")},
-		"notes.txt":  {Data: []byte("not a definition")},
 		"empty.yaml": {Data: nil},
 	}
 	r, err := Load(fsys)

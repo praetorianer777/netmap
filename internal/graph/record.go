@@ -22,6 +22,7 @@ const (
 	RecordLinkRemoved      RecordKind = "link-removed"
 	RecordRidesOverRemoved RecordKind = "rides-over-removed"
 	RecordValueRemoved     RecordKind = "value-removed"
+	RecordTypeChanged      RecordKind = "type-changed"
 )
 
 var recordKinds = map[changeKind]RecordKind{
@@ -35,6 +36,7 @@ var recordKinds = map[changeKind]RecordKind{
 	linkRemoved:   RecordLinkRemoved,
 	rideRemoved:   RecordRidesOverRemoved,
 	attrRemoved:   RecordValueRemoved,
+	typeChanged:   RecordTypeChanged,
 }
 
 // ErrInvalidRecord reports a record that Replay cannot apply: an unknown
@@ -46,17 +48,23 @@ var ErrInvalidRecord = errors.New("invalid record")
 // again to an empty graph with Replay. OnCommit hands out every change as
 // a Record so that it can be stored. Only the fields of its kind are set:
 //
-//   - node-added: Node and Attrs
-//   - link-added: Link and Attrs
-//   - rides-over-added and rides-over-removed: Upper and Lower
+//   - node-added: Node, including its Source, and Attrs
+//   - link-added: Link, including its Source, and Attrs
+//   - rides-over-added: Upper, Lower and Source
+//   - rides-over-removed: Upper and Lower
 //   - value-set: ID and Attr, including its Value and Source
 //   - value-removed: ID and Attr's Name and State
-//   - location-added: Location
-//   - node-placed: ID and Place
+//   - location-added: Location, including its Source
+//   - node-placed: ID, Place and Source
 //   - node-removed and link-removed: ID
+//   - type-changed: ID, Type, the element's new type, and Source
 //
 // Values carry no time of their own: every value a record holds was stored
 // at the record's At.
+//
+// Records written before netmap recorded the source of nodes, links,
+// rides-over relations, locations and placements lack it. Replay stores
+// UnknownSource for them.
 type Record struct {
 	Kind     RecordKind
 	At       time.Time
@@ -69,6 +77,8 @@ type Record struct {
 	Attrs    []AttrValue
 	Location Location
 	Place    ID
+	Type     string
+	Source   string
 }
 
 // OnCommit makes g call f with every change it commits from now on, right
@@ -113,6 +123,7 @@ func (g *Graph) fromRecord(r Record) (change, error) {
 			return c, err
 		}
 		c.kind, c.node, c.attrs = nodeAdded, r.Node, recordAttrs(r.Attrs, r.At)
+		c.node.Source = sourceOr(c.node.Source)
 	case RecordLinkAdded:
 		if err := g.replayNew(r.Link.ID); err != nil {
 			return c, err
@@ -123,18 +134,19 @@ func (g *Graph) fromRecord(r Record) (change, error) {
 			}
 		}
 		c.kind, c.link, c.attrs = linkAdded, r.Link, recordAttrs(r.Attrs, r.At)
+		c.link.Source = sourceOr(c.link.Source)
 	case RecordRidesOverAdded, RecordRidesOverRemoved:
 		for _, id := range []ID{r.Upper, r.Lower} {
 			if !g.has(id) {
 				return c, fmt.Errorf("%w: %q", ErrUnknownElement, id)
 			}
 		}
-		c.kind, c.upper, c.lower = rideAdded, r.Upper, r.Lower
+		c.kind, c.upper, c.lower, c.source = rideAdded, r.Upper, r.Lower, sourceOr(r.Source)
 		if r.Kind == RecordRidesOverRemoved {
 			if _, ok := g.over[r.Upper][r.Lower]; !ok {
 				return c, fmt.Errorf("%q over %q: %w", r.Upper, r.Lower, ErrUnknownRidesOver)
 			}
-			c.kind = rideRemoved
+			c.kind, c.source = rideRemoved, ""
 		}
 	case RecordValueSet, RecordValueRemoved:
 		if !g.has(r.ID) {
@@ -159,6 +171,7 @@ func (g *Graph) fromRecord(r Record) (change, error) {
 			return c, fmt.Errorf("location %q: %w", r.Location.ID, ErrDuplicateID)
 		}
 		c.kind, c.location = locationAdded, r.Location
+		c.location.Source = sourceOr(c.location.Source)
 	case RecordNodePlaced:
 		if _, ok := g.nodes[r.ID]; !ok {
 			return c, fmt.Errorf("%w: %q", ErrUnknownNode, r.ID)
@@ -166,7 +179,7 @@ func (g *Graph) fromRecord(r Record) (change, error) {
 		if _, ok := g.locations[r.Place]; !ok {
 			return c, fmt.Errorf("%w: %q", ErrUnknownLocation, r.Place)
 		}
-		c.kind, c.id, c.place = nodePlaced, r.ID, r.Place
+		c.kind, c.id, c.place, c.source = nodePlaced, r.ID, r.Place, sourceOr(r.Source)
 	case RecordNodeRemoved:
 		if _, ok := g.nodes[r.ID]; !ok {
 			return c, fmt.Errorf("%w: %q", ErrUnknownNode, r.ID)
@@ -177,6 +190,14 @@ func (g *Graph) fromRecord(r Record) (change, error) {
 			return c, fmt.Errorf("%w: %q", ErrUnknownElement, r.ID)
 		}
 		c.kind, c.id = linkRemoved, r.ID
+	case RecordTypeChanged:
+		if !g.has(r.ID) {
+			return c, fmt.Errorf("%w: %q", ErrUnknownElement, r.ID)
+		}
+		if r.Type == "" {
+			return c, fmt.Errorf("%q: empty type", r.ID)
+		}
+		c.kind, c.id, c.typeName, c.source = typeChanged, r.ID, r.Type, sourceOr(r.Source)
 	default:
 		return c, fmt.Errorf("unknown kind %q", r.Kind)
 	}
@@ -211,7 +232,9 @@ func toRecord(c change) Record {
 		r.Node, r.Attrs = c.node, initialList(c.attrs)
 	case linkAdded:
 		r.Link, r.Attrs = c.link, initialList(c.attrs)
-	case rideAdded, rideRemoved:
+	case rideAdded:
+		r.Upper, r.Lower, r.Source = c.upper, c.lower, c.source
+	case rideRemoved:
 		r.Upper, r.Lower = c.upper, c.lower
 	case attrSet:
 		r.ID = c.id
@@ -222,9 +245,11 @@ func toRecord(c change) Record {
 	case locationAdded:
 		r.Location = c.location
 	case nodePlaced:
-		r.ID, r.Place = c.id, c.place
+		r.ID, r.Place, r.Source = c.id, c.place, c.source
 	case nodeRemoved, linkRemoved:
 		r.ID = c.id
+	case typeChanged:
+		r.ID, r.Type, r.Source = c.id, c.typeName, c.source
 	}
 	return r
 }
