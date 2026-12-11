@@ -1,0 +1,32 @@
+[ {
+        "ifindex": 2,
+        "ifname": "eth0",
+        "flags": [ "BROADCAST","MULTICAST","UP","LOWER_UP" ],
+        "mtu": 1500,
+        "qdisc": "fq_codel",
+        "operstate": "UP",
+        "linkmode": "DEFAULT",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "aa:bb:cc:00:00:01",
+        "broadcast": "ff:ff:ff:ff:ff:ff"
+    },{
+        "ifindex": 6,
+        "ifname": "wlan0",
+        "flags": [ "BROADCAST","MULTICAST" ],
+        "mtu": 1500,
+        "link_type": "ether",
+        "address": "aa:bb:cc:00:00:04",
+        "permaddr": "aa:bb:cc:00:00:05",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "altnames": [ "enxaabbcc000004" ]
+    },{
+        "ifindex": 7,
+        "ifname": "eth0.77",
+        "link": "eth0",
+        "mtu": 1500,
+        "link_type": "ether",
+        "address": "aa:bb:cc:00:00:01",
+        "broadcast": "ff:ff:ff:ff:ff:ff"
+    } ]

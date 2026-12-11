@@ -1,0 +1,74 @@
+{
+    "apiVersion": "v1",
+    "items": [
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "labels": {
+                    "app": "fake-web-zeta"
+                },
+                "name": "web-fake-1",
+                "namespace": "default",
+                "ownerReferences": [
+                    {
+                        "kind": "ReplicaSet",
+                        "name": "web-fake",
+                        "uid": "99999999-8888-4777-8666-555555555555"
+                    }
+                ],
+                "uid": "22222222-3333-4444-8555-666666666666"
+            },
+            "spec": {
+                "containers": [
+                    {
+                        "env": [
+                            {
+                                "name": "FAKE_MODE",
+                                "value": "env-value-fake-omega"
+                            }
+                        ],
+                        "image": "registry.example.invalid/fake/web:1.0",
+                        "name": "web"
+                    }
+                ],
+                "nodeName": "kube-gamma",
+                "volumes": [
+                    {
+                        "name": "certs",
+                        "secret": {
+                            "secretName": "web-fake-certs"
+                        }
+                    }
+                ]
+            },
+            "status": {
+                "hostIP": "192.168.77.20",
+                "podIP": "10.244.7.12",
+                "podIPs": [
+                    {
+                        "ip": "10.244.7.12"
+                    }
+                ]
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "metadata": {
+                "name": "web",
+                "uid": "33333333-4444-4555-8666-777777777777"
+            },
+            "spec": {
+                "clusterIP": "10.96.0.10",
+                "selector": {
+                    "app": "fake-web-zeta"
+                }
+            }
+        }
+    ],
+    "kind": "List",
+    "metadata": {
+        "resourceVersion": ""
+    }
+}
