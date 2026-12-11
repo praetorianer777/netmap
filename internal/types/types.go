@@ -27,6 +27,11 @@ var (
 	// ErrMissingIdentity reports a type that names no identity key, so its
 	// elements could not be recognised again on re-import.
 	ErrMissingIdentity = errors.New("missing identity")
+	// ErrEmptyIdentityKey reports an identity key that names no attribute.
+	ErrEmptyIdentityKey = errors.New("identity key names no attribute")
+	// ErrIdentityForm reports an identity that is neither a list of
+	// attribute names nor a list of such lists.
+	ErrIdentityForm = errors.New("identity must be a list of attribute names or a list of such lists")
 	// ErrDuplicateType reports a type name defined more than once, in one
 	// file or across files.
 	ErrDuplicateType = errors.New("type defined twice")
@@ -64,14 +69,20 @@ type Type struct {
 	Layer graph.Layer
 	// Attributes lists the declared attributes in file order.
 	Attributes []Attribute
-	// Identity names the attributes whose values identify an element of
-	// this type, such as "serial" or "hostname". It is never empty.
-	Identity []string
+	// Identity lists the type's identity keys in file order. Each key names
+	// one or more attributes, such as ["serial"] or ["hostname", "site"];
+	// an element that carries values for every attribute of any one key is
+	// identified by it. Identity is never empty and no key is empty. The
+	// first key is the type's primary key.
+	Identity [][]string
 }
 
 func (t Type) clone() Type {
 	t.Attributes = slices.Clone(t.Attributes)
 	t.Identity = slices.Clone(t.Identity)
+	for i, k := range t.Identity {
+		t.Identity[i] = slices.Clone(k)
+	}
 	return t
 }
 
@@ -121,11 +132,37 @@ type fileDoc struct {
 }
 
 type typeDoc struct {
-	Name       string    `yaml:"name"`
-	Kind       string    `yaml:"kind"`
-	Layer      string    `yaml:"layer"`
-	Attributes []attrDoc `yaml:"attributes"`
-	Identity   []string  `yaml:"identity"`
+	Name       string      `yaml:"name"`
+	Kind       string      `yaml:"kind"`
+	Layer      string      `yaml:"layer"`
+	Attributes []attrDoc   `yaml:"attributes"`
+	Identity   identityDoc `yaml:"identity"`
+}
+
+// identityDoc is the identity of a type as written in a definition file:
+// either one key as a list of attribute names, such as [serial], or several
+// keys as a list of such lists, such as [[serial], [hostname, site]]. The
+// short form keeps every single-key definition written before types could
+// have several keys valid.
+type identityDoc [][]string
+
+func (d *identityDoc) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.SequenceNode {
+		return fmt.Errorf("line %d: %w", n.Line, ErrIdentityForm)
+	}
+	var keys [][]string
+	if err := n.Decode(&keys); err == nil {
+		*d = keys
+		return nil
+	}
+	var key []string
+	if err := n.Decode(&key); err != nil {
+		return fmt.Errorf("line %d: %w", n.Line, ErrIdentityForm)
+	}
+	if len(key) > 0 {
+		*d = [][]string{key}
+	}
+	return nil
 }
 
 type attrDoc struct {
@@ -147,8 +184,9 @@ type attrDoc struct {
 // returns no registry if any definition is invalid; the error names the
 // file by its slash-separated path within fsys, such as
 // "optical/fibre.yaml", and the type, and wraps ErrMissingName, ErrUnknownKind, graph.ErrInvalidLayer,
-// ErrUnknownValueType, ErrMissingIdentity, ErrUnknownIdentityKey,
-// ErrDuplicateType or ErrDuplicateAttribute.
+// ErrUnknownValueType, ErrMissingIdentity, ErrIdentityForm,
+// ErrEmptyIdentityKey, ErrUnknownIdentityKey, ErrDuplicateType or
+// ErrDuplicateAttribute.
 func Load(fsys fs.FS) (*Registry, error) {
 	var files, stray []string
 	err := fs.WalkDir(fsys, ".", func(path string, e fs.DirEntry, err error) error {
@@ -244,7 +282,7 @@ func (d typeDoc) parse() (Type, error) {
 	if err != nil {
 		return Type{}, err
 	}
-	t := Type{Name: d.Name, Kind: kind, Layer: layer, Identity: slices.Clone(d.Identity)}
+	t := Type{Name: d.Name, Kind: kind, Layer: layer}
 	declared := map[string]bool{}
 	for i, a := range d.Attributes {
 		if a.Name == "" {
@@ -263,10 +301,16 @@ func (d typeDoc) parse() (Type, error) {
 	if len(d.Identity) == 0 {
 		return Type{}, ErrMissingIdentity
 	}
-	for _, k := range d.Identity {
-		if !declared[k] {
-			return Type{}, fmt.Errorf("%w: %q", ErrUnknownIdentityKey, k)
+	for i, key := range d.Identity {
+		if len(key) == 0 {
+			return Type{}, fmt.Errorf("identity key #%d: %w", i+1, ErrEmptyIdentityKey)
 		}
+		for _, k := range key {
+			if !declared[k] {
+				return Type{}, fmt.Errorf("identity key #%d: %w: %q", i+1, ErrUnknownIdentityKey, k)
+			}
+		}
+		t.Identity = append(t.Identity, slices.Clone(key))
 	}
 	return t, nil
 }
