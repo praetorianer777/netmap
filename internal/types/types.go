@@ -183,9 +183,10 @@ type attrDoc struct {
 // symbolic link to a directory, is not read and does not stop the load;
 // Registry.Stray lists it. A file holds a list under the key "types" and
 // may contain several YAML documents. Unknown fields are an error. Load
-// returns no registry if any definition is invalid; the error names the
-// file by its slash-separated path within fsys, such as
-// "optical/fibre.yaml", and the type, and wraps ErrMissingName, ErrUnknownKind, graph.ErrInvalidLayer,
+// returns no registry if any definition is invalid. It reads every file
+// regardless and joins one error per invalid definition, or per file that
+// cannot be read or parsed; each names the file by its slash-separated
+// path within fsys, such as "optical/fibre.yaml", and the type, and wraps ErrMissingName, ErrUnknownKind, graph.ErrInvalidLayer,
 // ErrUnknownValueType, ErrMissingIdentity, ErrIdentityForm,
 // ErrEmptyIdentityKey, ErrUnknownIdentityKey, ErrDuplicateType or
 // ErrDuplicateAttribute.
@@ -219,10 +220,12 @@ func Load(fsys fs.FS) (*Registry, error) {
 	slices.Sort(stray)
 	r := &Registry{nodes: map[string]Type{}, links: map[string]Type{}, stray: stray}
 	definedIn := map[string]string{}
+	var errs []error
 	for _, name := range files {
 		docs, err := readFile(fsys, name)
 		if err != nil {
-			return nil, err
+			errs = append(errs, err)
+			continue
 		}
 		for i, d := range docs {
 			t, err := d.parse()
@@ -231,12 +234,14 @@ func Load(fsys fs.FS) (*Registry, error) {
 				if d.Name == "" {
 					label = fmt.Sprintf("type #%d", i+1)
 				}
-				return nil, fmt.Errorf("%s: %s: %w", name, label, err)
+				errs = append(errs, fmt.Errorf("%s: %s: %w", name, label, err))
+				continue
 			}
 			// Names are unique across kinds so that a type name alone is
 			// never ambiguous in files, messages or the user interface.
 			if prev, ok := definedIn[t.Name]; ok {
-				return nil, fmt.Errorf("%s: type %q: %w (first in %s)", name, t.Name, ErrDuplicateType, prev)
+				errs = append(errs, fmt.Errorf("%s: type %q: %w (first in %s)", name, t.Name, ErrDuplicateType, prev))
+				continue
 			}
 			definedIn[t.Name] = name
 			if t.Kind == Node {
@@ -245,6 +250,9 @@ func Load(fsys fs.FS) (*Registry, error) {
 				r.links[t.Name] = t
 			}
 		}
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
 	}
 	r.source = definedIn
 	return r, nil
