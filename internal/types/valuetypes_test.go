@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/praetorianer777/netmap/internal/graph"
 	"github.com/praetorianer777/netmap/internal/req"
 )
 
@@ -106,5 +107,63 @@ func TestValueTypeCheck(t *testing.T) {
 	}
 	if err := ValueType("ipv4").Check("192.0.2.1"); !errors.Is(err, ErrUnknownValueType) {
 		t.Errorf("Check on unknown type = %v, want ErrUnknownValueType", err)
+	}
+}
+
+func TestStrictAddressValueFormats(t *testing.T) {
+	req.Verifies(t, "NETMAP-R73")
+
+	cases := []struct {
+		v    ValueType
+		good []string
+		bad  []string
+	}{
+		{MACAddress,
+			[]string{"00:1a:2b:3c:4d:5e", "00-1A-2B-3C-4D-5E", "001a.2b3c.4d5e"},
+			[]string{"02:00:5e:10:00:00:00:01", "0000.5e10.0000.0001", "00:00:00:00:fe:80:00:00:00:00:00:00:02:00:5e:10:00:00:00:01"}},
+		{IPPrefix,
+			[]string{"192.0.2.0/24", "192.0.2.1/32", "0.0.0.0/0", "2001:db8::/32", "2001:db8::1/128"},
+			[]string{"192.0.2.1/24", "10.0.0.128/24", "2001:db8::1/64", "2001:db8:1::/32"}},
+		{IPAddress,
+			[]string{"192.0.2.1", "fe80::1", "2001:db8::1"},
+			[]string{"fe80::1%eth0", "fe80::1%2", "2001:db8::1%eth0"}},
+	}
+	for _, c := range cases {
+		for _, s := range c.good {
+			if err := c.v.Check(s); err != nil {
+				t.Errorf("%s.Check(%q) = %v, want nil", c.v, s, err)
+			}
+		}
+		for _, s := range c.bad {
+			if err := c.v.Check(s); !errors.Is(err, ErrInvalidValue) {
+				t.Errorf("%s.Check(%q) = %v, want ErrInvalidValue", c.v, s, err)
+			}
+		}
+	}
+
+	r, err := Load(fstest.MapFS{"x.yaml": {Data: []byte(`
+types:
+  - name: interface
+    kind: node
+    layer: physical
+    identity: [name]
+    attributes:
+      - {name: name, required: true}
+      - {name: mac, type: mac-address}
+      - {name: address, type: ip-address}
+      - {name: network, type: ip-prefix}
+`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := graph.New(r)
+	if err := g.AddNode(graph.Node{ID: "eth0", Type: "interface", Layer: graph.Physical},
+		graph.AttrValue{Name: "name", State: graph.Observed, Value: "eth0", Source: "collector:snmp"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range [][2]string{{"mac", "02:00:5e:10:00:00:00:01"}, {"address", "fe80::1%eth0"}, {"network", "192.0.2.1/24"}} {
+		if err := g.SetAttr("eth0", graph.Observed, a[0], a[1], "collector:snmp"); !errors.Is(err, graph.ErrInvalidValue) {
+			t.Errorf("SetAttr(%s, %q) = %v, want graph.ErrInvalidValue", a[0], a[1], err)
+		}
 	}
 }

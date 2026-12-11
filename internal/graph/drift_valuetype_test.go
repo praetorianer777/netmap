@@ -51,13 +51,10 @@ func TestDriftComparesByValueType(t *testing.T) {
 		{"r1", "loopback", "192.0.2.1", "192.0.2.1", false},
 		{"r1", "loopback", "2001:db8::1", "2001:db8::2", true},
 		{"r1", "loopback", "192.0.2.1", "::ffff:192.0.2.1", true},
-		{"r1", "loopback", "fe80::1%eth0", "fe80::1%eth1", true},
-		{"r1", "loopback", "fe80::1%eth0", "fe80::1", true},
 
 		{"r1", "network", "2001:db8::/32", "2001:0db8:0000::/32", false},
 		{"r1", "network", "10.0.0.0/24", "10.0.0.0/24", false},
 		{"r1", "network", "10.0.0.0/24", "10.0.0.0/25", true},
-		{"r1", "network", "10.0.0.1/24", "10.0.0.0/24", true},
 		{"r1", "network", "10.0.0.0/24", "10.0.1.0/24", true},
 
 		{"r1", "mac", "00:1A:2B:3C:4D:5E", "001a.2b3c.4d5e", false},
