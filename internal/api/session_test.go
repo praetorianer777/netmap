@@ -21,11 +21,11 @@ func TestRequestsWithoutSignInAreRefused(t *testing.T) {
 	c := client{t: t, s: s, doc: openAPIDoc(t)}
 	input := readFile(t, "../importer/netplan/testdata/web01.yaml")
 	var imp importJSON
-	c.do(http.MethodPost, "/imports?source=netplan:web01", input, http.StatusCreated, &imp)
+	c.do(http.MethodPost, "/imports?source=netplan:web01&host=web01", input, http.StatusCreated, &imp)
 	c.do(http.MethodPost, "/imports/"+imp.ID+"/confirm", "", http.StatusNoContent, nil)
 	c.do(http.MethodPost, "/locations", `{"name":"Secret Site","level":"region"}`, http.StatusCreated, nil)
 	var pending importJSON
-	c.do(http.MethodPost, "/imports?format=iproute2&source=iproute2:web01", readFile(t, "../importer/iproute2/testdata/web01-link.json"), http.StatusCreated, &pending)
+	c.do(http.MethodPost, "/imports?format=iproute2&source=iproute2:web01&host=web01", readFile(t, "../importer/iproute2/testdata/web01-link.json"), http.StatusCreated, &pending)
 	var g graphJSON
 	c.do(http.MethodGet, "/graph", "", http.StatusOK, &g)
 	graphBefore := get(t, s, "/graph", nil).Body.String()

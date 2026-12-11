@@ -30,9 +30,10 @@
 // Not imported: the flow_dissector and netfilter sections, prog_flags,
 // link_flags, link IDs and the actions of tc filters.
 //
-// The output does not name its host. As in the netplan importer, the
-// server's hostname is the source string Import receives, so a caller that
-// wants a meaningful host passes a source such as "bpftool:web01".
+// The output does not name its host, so the importer is an
+// importer.HostImporter: the caller supplies the host's name to ImportHost,
+// and it becomes the server's hostname and the device of its interfaces and
+// programs.
 package bpftool
 
 import (
@@ -156,6 +157,7 @@ func tcHook(kind string) (string, bool) {
 
 type builder struct {
 	source   string
+	host     string
 	frag     importer.Fragment
 	ifaceID  map[string]graph.ID
 	position map[[2]string]int
@@ -167,11 +169,19 @@ func (b *builder) value(name, v string) graph.AttrValue {
 
 // Import turns `bpftool net show -j` output into a fragment whose values
 // are all observed and carry source; see the package documentation for
-// the mapping and for how the host is named. It returns an error wrapping
-// ErrInvalid when input is not a JSON array of objects, the xdp or tc
-// section is not an array of objects, an entry has no devname, or a tc
-// entry has no or an unknown kind.
-func (Importer) Import(input []byte, source string) (importer.Fragment, error) {
+// the mapping. Because the output does not name its host, it returns an
+// error wrapping importer.ErrHostNeeded for every valid input; use
+// ImportHost.
+func (imp Importer) Import(input []byte, source string) (importer.Fragment, error) {
+	return imp.ImportHost(input, source, "")
+}
+
+// ImportHost turns `bpftool net show -j` output of the host named host into
+// a fragment. It returns an error wrapping ErrInvalid when input is not a
+// JSON array of objects, the xdp or tc section is not an array of objects,
+// an entry has no devname, or a tc entry has no or an unknown kind, and
+// else importer.ErrHostNeeded when host is empty.
+func (Importer) ImportHost(input []byte, source, host string) (importer.Fragment, error) {
 	var raws []json.RawMessage
 	if err := json.Unmarshal(input, &raws); err != nil {
 		return importer.Fragment{}, fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -216,13 +226,16 @@ func (Importer) Import(input []byte, source string) (importer.Fragment, error) {
 		}
 	}
 
-	b := &builder{source: source, ifaceID: map[string]graph.ID{}, position: map[[2]string]int{}}
+	b := &builder{source: source, host: host, ifaceID: map[string]graph.ID{}, position: map[[2]string]int{}}
 	b.frag.Nodes = append(b.frag.Nodes, importer.NodeEntry{
 		Node:  graph.Node{ID: "server", Type: "server", Layer: graph.Physical},
-		Attrs: []graph.AttrValue{b.value("hostname", source)},
+		Attrs: []graph.AttrValue{b.value("hostname", host)},
 	})
 	for _, p := range progs {
 		b.addProgram(p)
+	}
+	if host == "" {
+		return importer.Fragment{}, importer.ErrHostNeeded
 	}
 	return b.frag, nil
 }
@@ -235,7 +248,7 @@ func (b *builder) iface(name string) graph.ID {
 	b.ifaceID[name] = id
 	b.frag.Nodes = append(b.frag.Nodes, importer.NodeEntry{
 		Node:  graph.Node{ID: id, Type: "interface", Layer: graph.Physical},
-		Attrs: []graph.AttrValue{b.value("device", b.source), b.value("name", name)},
+		Attrs: []graph.AttrValue{b.value("device", b.host), b.value("name", name)},
 	})
 	return id
 }
@@ -246,7 +259,7 @@ func (b *builder) addProgram(p program) {
 	b.position[key]++
 	pos := strconv.Itoa(b.position[key])
 	attrs := []graph.AttrValue{
-		b.value("device", b.source),
+		b.value("device", b.host),
 		b.value("interface", p.iface),
 		b.value("hook", p.hook),
 		b.value("position", pos),

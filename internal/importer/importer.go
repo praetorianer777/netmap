@@ -18,7 +18,12 @@
 // the registry.
 package importer
 
-import "github.com/praetorianer777/netmap/internal/graph"
+import (
+	"errors"
+	"fmt"
+
+	"github.com/praetorianer777/netmap/internal/graph"
+)
 
 // Confidence says how sure an importer is that an input is in its format,
 // from 0 (not its format) to 1 (certainly its format).
@@ -49,6 +54,46 @@ type Importer interface {
 	// or keep or change input; merging the fragment is the merge engine's
 	// job. It returns an error when input is not valid in its format.
 	Import(input []byte, source string) (Fragment, error)
+}
+
+var (
+	// ErrHostNeeded reports input that does not name the host it describes,
+	// such as a netplan file, imported without a host name. The caller asks
+	// the user for the name and imports again with it.
+	ErrHostNeeded = errors.New("the input does not name its host; supply the host's name")
+	// ErrHostMismatch reports a host name supplied for input that names a
+	// different host.
+	ErrHostMismatch = errors.New("the input names a different host than the one supplied")
+	// ErrHostNotTaken reports a host name supplied to an importer that is
+	// no HostImporter and so has no use for it.
+	ErrHostNotTaken = errors.New("the importer takes no host name")
+)
+
+// HostImporter is an Importer that reads input which may not name the host
+// it describes, such as netplan YAML or the output of `ip -j addr` run on
+// the host itself. Its Import returns an error wrapping ErrHostNeeded for
+// such input.
+type HostImporter interface {
+	Importer
+	// ImportHost is Import with the name of the host input describes. The
+	// name is the host's identity in the fragment. An empty host is
+	// ErrHostNeeded for input that does not name its host; for input that
+	// names one, a host that differs is ErrHostMismatch. Input that is not
+	// valid in the format is reported before a missing host.
+	ImportHost(input []byte, source, host string) (Fragment, error)
+}
+
+// ImportFor imports input with imp: with ImportHost when imp is a
+// HostImporter, else with Import, which takes no host, so a non-empty host
+// is an error wrapping ErrHostNotTaken.
+func ImportFor(imp Importer, input []byte, source, host string) (Fragment, error) {
+	if h, ok := imp.(HostImporter); ok {
+		return h.ImportHost(input, source, host)
+	}
+	if host != "" {
+		return Fragment{}, fmt.Errorf("%w: %s", ErrHostNotTaken, imp.Name())
+	}
+	return imp.Import(input, source)
 }
 
 // Fragment is what an import produces before it is merged into the graph:

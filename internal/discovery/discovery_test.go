@@ -219,7 +219,7 @@ func TestDiscoveryMatchesPastedImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frag, err := lldpd.Importer{}.Import(input, "web01")
+	frag, err := lldpd.Importer{}.ImportHost(input, "web01", "web01")
 	if err != nil {
 		t.Fatalf("lldpd Import: %v", err)
 	}

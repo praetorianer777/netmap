@@ -20,6 +20,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -378,6 +379,10 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	if in.source != "" {
 		source = in.source
 	}
+	host := strings.TrimSpace(r.URL.Query().Get("host"))
+	if h := strings.TrimSpace(in.host); h != "" {
+		host = h
+	}
 	if source == "" {
 		source = in.fileName
 	}
@@ -388,7 +393,11 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	if source == "" {
 		source = "importer:" + imp.Name()
 	}
-	frag, err := imp.Import(in.input, source)
+	frag, err := importer.ImportFor(imp, in.input, source, host)
+	if code, ok := hostErrorCode(err); ok {
+		writeJSON(w, http.StatusUnprocessableEntity, errorJSON{Error: err.Error(), Code: code})
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -409,12 +418,33 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, importJSON{staged.ID, imp.Name(), staged.Source, staged.Preview})
 }
 
+// Error codes of a 422 from POST /imports about the host an input
+// describes, so that a client such as the web interface can ask the user
+// for the host's name and post the input again.
+const (
+	codeHostNeeded   = "host_needed"
+	codeHostMismatch = "host_mismatch"
+	codeHostNotTaken = "host_not_taken"
+)
+
+func hostErrorCode(err error) (string, bool) {
+	switch {
+	case errors.Is(err, importer.ErrHostNeeded):
+		return codeHostNeeded, true
+	case errors.Is(err, importer.ErrHostMismatch):
+		return codeHostMismatch, true
+	case errors.Is(err, importer.ErrHostNotTaken):
+		return codeHostNotTaken, true
+	}
+	return "", false
+}
+
 // importRequest is what a POST to /imports carries besides its query.
 type importRequest struct {
 	input []byte
-	// format and source are the form fields of that name, empty when the
-	// body is no form or the form leaves them out.
-	format, source string
+	// format, source and host are the form fields of that name, empty when
+	// the body is no form or the form leaves them out.
+	format, source, host string
 	// fileName is the name of the uploaded file, empty unless the input
 	// came as a multipart file part.
 	fileName string
@@ -465,7 +495,7 @@ func readURLEncoded(body io.Reader) (importRequest, error) {
 	if form.Has("file") || !form.Has("text") {
 		return importRequest{}, errFileAndText
 	}
-	return importRequest{input: []byte(form.Get("text")), format: form.Get("format"), source: form.Get("source")}, nil
+	return importRequest{input: []byte(form.Get("text")), format: form.Get("format"), source: form.Get("source"), host: form.Get("host")}, nil
 }
 
 // readMultipart streams the parts of body one after the other, so that no
@@ -487,7 +517,7 @@ func readMultipart(body io.Reader, boundary string) (importRequest, error) {
 		}
 		name := p.FormName()
 		switch name {
-		case "file", "text", "format", "source":
+		case "file", "text", "format", "source", "host":
 		default:
 			continue
 		}
@@ -509,6 +539,8 @@ func readMultipart(body io.Reader, boundary string) (importRequest, error) {
 			in.format = string(v)
 		case "source":
 			in.source = string(v)
+		case "host":
+			in.host = string(v)
 		}
 	}
 	if !seenInput {
@@ -595,10 +627,12 @@ func (s *Server) forget(id string) {
 
 type errorJSON struct {
 	Error string `json:"error"`
+	// Code names the error for a program to act on; empty for most errors.
+	Code string `json:"code,omitempty"`
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, errorJSON{msg})
+	writeJSON(w, status, errorJSON{Error: msg})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

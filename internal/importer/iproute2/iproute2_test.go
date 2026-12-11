@@ -91,7 +91,7 @@ func TestIproute2Importer(t *testing.T) {
 		if err := apply(graph.New(reg), frag); err != nil {
 			t.Errorf("fragment does not fit the built-in types: %v", err)
 		}
-		again, err := imp.Import(addrInput, source)
+		again, err := importer.ImportFor(imp, addrInput, source, source)
 		if err != nil || !reflect.DeepEqual(again, frag) {
 			t.Errorf("second Import differs from the first (err %v)", err)
 		}
@@ -180,11 +180,11 @@ func TestIproute2Importer(t *testing.T) {
 	})
 
 	t.Run("tolerated input", func(t *testing.T) {
-		frag, err := imp.Import([]byte(`[{},
+		frag, err := importer.ImportFor(imp, []byte(`[{},
 			{"ifindex":2,"ifname":"eth0","link_type":"ether","address":"0a:00:00:00:00:01","future":[1],
 			 "addr_info":[{"family":"inet","local":"192.0.2.5","prefixlen":24},
 			              {"family":"inet","local":"169.254.1.1","prefixlen":16},
-			              {"family":"mpls","local":"x"}]}]`), source)
+			              {"family":"mpls","local":"x"}]}]`), source, source)
 		if err != nil {
 			t.Fatalf("Import: %v", err)
 		}
@@ -196,11 +196,11 @@ func TestIproute2Importer(t *testing.T) {
 			t.Errorf("addresses = %v; want only 192.0.2.5", got.addrs)
 		}
 
-		frag, err = imp.Import([]byte(`[
+		frag, err = importer.ImportFor(imp, []byte(`[
 			{"ifindex":3,"ifname":"veth0","link":"veth1","link_type":"ether","flags":["UP"]},
 			{"ifindex":4,"ifname":"veth1","link":"veth0","link_type":"ether","flags":["UP"]},
 			{"ifindex":5,"ifname":"macvlan0","link":"eth9","link_type":"ether","flags":["UP"]},
-			{"ifindex":6,"ifname":"wg0","link_type":"none","address":"","flags":["UP"],"operstate":"UNKNOWN"}]`), source)
+			{"ifindex":6,"ifname":"wg0","link_type":"none","address":"","flags":["UP"],"operstate":"UNKNOWN"}]`), source, source)
 		if err != nil {
 			t.Fatalf("Import: %v", err)
 		}
@@ -211,10 +211,10 @@ func TestIproute2Importer(t *testing.T) {
 			t.Errorf("rides-over = %v; want the one of a veth pair only", got.rides)
 		}
 
-		frag, err = imp.Import([]byte(`[
+		frag, err = importer.ImportFor(imp, []byte(`[
 			{"ifindex":7,"ifname":"blue","link_type":"ether","promiscuity":0,"linkinfo":{"info_kind":"vrf","info_data":{"table":10}}},
 			{"ifindex":8,"ifname":"eth1","master":"blue","link_type":"ether","promiscuity":0,
-			 "addr_info":[{"family":"inet","local":"203.0.113.1","prefixlen":24}]}]`), source)
+			 "addr_info":[{"family":"inet","local":"203.0.113.1","prefixlen":24}]}]`), source, source)
 		if err != nil {
 			t.Fatalf("Import: %v", err)
 		}
@@ -243,7 +243,7 @@ func TestIproute2Importer(t *testing.T) {
 			"prefix too big": `[{"ifname":"eth0","ifindex":2,"addr_info":[{"family":"inet","local":"10.0.0.1","prefixlen":33}]}]`,
 		}
 		for name, in := range bad {
-			if _, err := imp.Import([]byte(in), source); !errors.Is(err, iproute2.ErrInvalid) {
+			if _, err := importer.ImportFor(imp, []byte(in), source, source); !errors.Is(err, iproute2.ErrInvalid) {
 				t.Errorf("Import(%s) error = %v; want ErrInvalid", name, err)
 			}
 		}
@@ -252,12 +252,12 @@ func TestIproute2Importer(t *testing.T) {
 	t.Run("merges with netplan", func(t *testing.T) {
 		const host = "web01"
 		g := graph.New(reg)
-		intended, err := netplan.Importer{}.Import(netplanInput, host)
+		intended, err := netplan.Importer{}.ImportHost(netplanInput, host, host)
 		if err != nil {
 			t.Fatalf("netplan Import: %v", err)
 		}
 		mergeInto(t, g, reg, intended)
-		observed, err := imp.Import(addrInput, host)
+		observed, err := importer.ImportFor(imp, addrInput, host, host)
 		if err != nil {
 			t.Fatalf("Import: %v", err)
 		}
@@ -312,7 +312,7 @@ func readFile(t *testing.T, name string) []byte {
 
 func importFile(t *testing.T, imp importer.Importer, input []byte) importer.Fragment {
 	t.Helper()
-	frag, err := imp.Import(input, source)
+	frag, err := importer.ImportFor(imp, input, source, source)
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}

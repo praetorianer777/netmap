@@ -70,7 +70,7 @@ func TestImportFromPasteAndUpload(t *testing.T) {
 	}
 
 	var pasted importJSON
-	c.send(urlencodedRequest("/imports", url.Values{"text": {netplanSample}, "source": {"netplan:web01"}}), http.StatusCreated, &pasted)
+	c.send(urlencodedRequest("/imports", url.Values{"text": {netplanSample}, "source": {"netplan:web01"}, "host": {"web01"}}), http.StatusCreated, &pasted)
 	if pasted.Importer != "netplan" || pasted.Source != "netplan:web01" || len(pasted.Preview.Nodes) == 0 {
 		t.Errorf("pasted netplan = importer %q source %q, %d preview nodes; want netplan from netplan:web01 with a preview", pasted.Importer, pasted.Source, len(pasted.Preview.Nodes))
 	}
@@ -82,17 +82,18 @@ func TestImportFromPasteAndUpload(t *testing.T) {
 	confirm(pasted)
 
 	var uploaded importJSON
-	c.send(multipartRequest(t, "/imports", formPart{name: "file", fileName: "web01-link.json", value: linkSample}), http.StatusCreated, &uploaded)
+	c.send(multipartRequest(t, "/imports", formPart{name: "file", fileName: "web01-link.json", value: linkSample}, formPart{name: "host", value: "web01"}), http.StatusCreated, &uploaded)
 	if uploaded.Importer != "iproute2" || uploaded.Source != "web01-link.json" {
 		t.Errorf("uploaded file = importer %q source %q, want detected iproute2 with the file name as source", uploaded.Importer, uploaded.Source)
 	}
 	confirm(uploaded)
 
 	var named importJSON
-	c.send(multipartRequest(t, "/imports?format=netplan&source=ignored",
+	c.send(multipartRequest(t, "/imports?format=netplan&source=ignored&host=ignored",
 		formPart{name: "format", value: "iproute2"},
 		formPart{name: "file", fileName: "addr.json", value: addrSample},
 		formPart{name: "source", value: "iproute2:db01"},
+		formPart{name: "host", value: "db01"},
 	), http.StatusCreated, &named)
 	if named.Importer != "iproute2" || named.Source != "iproute2:db01" {
 		t.Errorf("upload with form fields = importer %q source %q, want the form's iproute2 and iproute2:db01 over the query", named.Importer, named.Source)
@@ -105,17 +106,17 @@ func TestImportFromPasteAndUpload(t *testing.T) {
 	confirm(named)
 
 	var multipartText importJSON
-	c.send(multipartRequest(t, "/imports?source=netplan:web02", formPart{name: "text", value: netplanSample}), http.StatusCreated, &multipartText)
+	c.send(multipartRequest(t, "/imports?source=netplan:web02&host=web02", formPart{name: "text", value: netplanSample}), http.StatusCreated, &multipartText)
 	if multipartText.Importer != "netplan" || multipartText.Source != "netplan:web02" {
 		t.Errorf("multipart text = importer %q source %q, want netplan from the query source netplan:web02", multipartText.Importer, multipartText.Source)
 	}
 	confirm(multipartText)
 
 	var plain importJSON
-	r := httptest.NewRequest(http.MethodPost, Prefix+"/imports?source=netplan:web03", strings.NewReader("text="+netplanSample))
+	r := httptest.NewRequest(http.MethodPost, Prefix+"/imports?source=netplan:web03&host=web03", strings.NewReader("text="+netplanSample))
 	r.Header.Set("Content-Type", "text/plain")
 	c.send(r, http.StatusBadRequest, nil)
-	r = httptest.NewRequest(http.MethodPost, Prefix+"/imports?source=netplan:web03", strings.NewReader(netplanSample))
+	r = httptest.NewRequest(http.MethodPost, Prefix+"/imports?source=netplan:web03&host=web03", strings.NewReader(netplanSample))
 	r.Header.Set("Content-Type", "text/plain; charset=utf-8")
 	c.send(r, http.StatusCreated, &plain)
 	if plain.Importer != "netplan" {

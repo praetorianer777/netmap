@@ -4,10 +4,10 @@
 // neighbour, each neighbour as a router, switch or server with the
 // interface it reports, and an ethernet-link between the two interfaces.
 //
-// lldpctl does not name the local host in its neighbour output. Until
-// netmap has a way to supply it, the local hostname is the source string
-// Import receives, as in the netplan importer, so a caller that wants a
-// meaningful host passes a source such as "lldpd:web01".
+// lldpctl does not name the local host in its neighbour output, so the
+// importer is an importer.HostImporter: the caller supplies the local host's
+// name to ImportHost, and it becomes the server's hostname and the device of
+// its interfaces.
 //
 // The neighbour's type follows the capabilities it reports as enabled:
 // Bridge makes a switch, also together with Router, because layer 3
@@ -190,21 +190,28 @@ func (b *builder) value(name, v string) graph.AttrValue {
 }
 
 // Import turns lldpctl JSON output into a fragment whose values are all
-// observed and carry source; see the package documentation for the mapping
-// and for how the local host is named. It returns an error wrapping
-// ErrInvalid when input is not JSON, has no top-level "lldp", or holds a
-// neighbour entry without a local interface name, chassis, port ID, or a
-// system name or chassis ID, or with a management address or MAC port ID
-// that does not parse.
-func (Importer) Import(input []byte, source string) (importer.Fragment, error) {
+// observed and carry source; see the package documentation for the mapping.
+// Because the output does not name the local host, it returns an error
+// wrapping importer.ErrHostNeeded for every valid input; use ImportHost.
+func (imp Importer) Import(input []byte, source string) (importer.Fragment, error) {
+	return imp.ImportHost(input, source, "")
+}
+
+// ImportHost turns lldpctl JSON output of the local host named host into a
+// fragment. It returns an error wrapping ErrInvalid when input is not JSON,
+// has no top-level "lldp", or holds a neighbour entry without a local
+// interface name, chassis, port ID, or a system name or chassis ID, or with
+// a management address or MAC port ID that does not parse, and else
+// importer.ErrHostNeeded when host is empty.
+func (Importer) ImportHost(input []byte, source, host string) (importer.Fragment, error) {
 	sections, err := parse(input)
 	if err != nil {
 		return importer.Fragment{}, err
 	}
 	b := &builder{
 		source: source,
-		host:   source,
-		device: map[string]graph.ID{source: "server"},
+		host:   host,
+		device: map[string]graph.ID{host: "server"},
 		iface:  map[[2]string]graph.ID{},
 		link:   map[string]bool{},
 	}
@@ -226,6 +233,9 @@ func (Importer) Import(input []byte, source string) (importer.Fragment, error) {
 				b.add(n)
 			}
 		}
+	}
+	if host == "" {
+		return importer.Fragment{}, importer.ErrHostNeeded
 	}
 	return b.frag, nil
 }
