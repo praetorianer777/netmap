@@ -9,15 +9,23 @@ type SetNodes = (update: (prev: ElementNode[]) => ElementNode[]) => void;
  * Keeps one React Flow node per collapsed site of view among the nodes
  * setNodes updates, placed where the site's members stand on average, and
  * points edges at the ends view gives their links. Members stay among the
- * nodes, so they return to their place when the site expands.
+ * nodes, so they return to their place when the site expands. nodes are the
+ * nodes setNodes updates: when they lose a site's node, such as when a
+ * finished layout replaces them all, the site's node is added again.
  * Double-clicking a site's node calls onExpand with the site's ID.
  */
 export function useCollapsedSites(
 	view: CollapsedGraph,
+	nodes: readonly ElementNode[],
 	edges: Edge[],
 	setNodes: SetNodes,
 	onExpand?: (siteId: string) => void,
 ) {
+	const missing = useMemo(() => {
+		const have = new Set(nodes.map((n) => n.id));
+		return [...view.sites.keys()].some((id) => !have.has(id));
+	}, [nodes, view]);
+
 	useEffect(() => {
 		setNodes((prev) => {
 			const kept = prev.filter(
@@ -54,7 +62,7 @@ export function useCollapsedSites(
 				? prev
 				: [...kept, ...added];
 		});
-	}, [view, setNodes]);
+	}, [view, setNodes, missing]);
 
 	const shownEdges = useMemo(() => {
 		const links = new Map(view.links.map((l) => [l.id, l]));
