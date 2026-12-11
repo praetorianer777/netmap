@@ -47,8 +47,10 @@ type attrKey struct {
 // ErrInvalidState for a state other than Intended or Observed,
 // ErrNoSource when source is empty, ErrUndeclaredAttribute when the type
 // of id does not declare name, or an error wrapping ErrInvalidValue and the
-// checker's error when value does not match the declared value type.
-// Intended and observed values are checked alike. An empty value counts as
+// checker's error when an intended value does not match the declared value
+// type. An observed value that does not match is stored all the same,
+// because a device reporting a broken value is what an operator needs to
+// see: Malformed reports it and Drift lists it. An empty value counts as
 // missing, so SetAttr returns ErrMissingRequired when value is empty, the
 // type of id marks the attribute as required and the other state holds no
 // value that is not empty.
@@ -88,7 +90,7 @@ func (g *Graph) checkAttr(id ID, typeName string, a AttrValue) error {
 	if !ok {
 		return fmt.Errorf("attribute %q of %q: %w: type %q does not declare it", a.Name, id, ErrUndeclaredAttribute, typeName)
 	}
-	if err := check(a.Value); err != nil {
+	if err := check(a.Value); err != nil && a.State == Intended {
 		return fmt.Errorf("attribute %q of %q: %w: %w", a.Name, id, ErrInvalidValue, err)
 	}
 	return nil
@@ -147,6 +149,29 @@ func (g *Graph) typeOf(id ID) string {
 func (g *Graph) Attr(id ID, state State, name string) (Value, bool) {
 	v, ok := g.attrs[id][attrKey{name, state}]
 	return v, ok
+}
+
+// Malformed returns why the intended or observed value of attribute name
+// of the node or link id does not match the value type its type declares,
+// and "" when it matches, when there is no such value or when the type does
+// not declare name. Only observed values are stored malformed (see
+// SetAttr), but it is worked out on every call rather than stored, so a
+// value kept before its value type was tightened reads as malformed too.
+func (g *Graph) Malformed(id ID, state State, name string) string {
+	v, ok := g.attrs[id][attrKey{name, state}]
+	if !ok {
+		return ""
+	}
+	return g.malformed(id, name, v.Value)
+}
+
+func (g *Graph) malformed(id ID, name, value string) string {
+	if check, ok := g.types.AttrCheck(g.typeOf(id), name); ok {
+		if err := check(value); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
 }
 
 // NamedValue is one value of a node or link together with the attribute

@@ -106,7 +106,7 @@ types:
 	if err := g.SetAttr("u1", graph.Observed, "vlan", "100", "collector:snmp"); err != nil {
 		t.Errorf("valid link attribute: %v", err)
 	}
-	if err := g.SetAttr("r1", graph.Observed, "loopback", "192.0.2.256", "collector:snmp"); !errors.Is(err, graph.ErrInvalidValue) || !errors.Is(err, ErrInvalidValue) {
+	if err := g.SetAttr("r1", graph.Intended, "loopback", "192.0.2.256", "user:alice"); !errors.Is(err, graph.ErrInvalidValue) || !errors.Is(err, ErrInvalidValue) {
 		t.Errorf("invalid node attribute: got %v, want graph.ErrInvalidValue wrapping ErrInvalidValue", err)
 	}
 	if err := g.SetAttr("u1", graph.Intended, "loopback", "192.0.2.1", "user:alice"); !errors.Is(err, graph.ErrUndeclaredAttribute) {

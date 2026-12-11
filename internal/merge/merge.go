@@ -10,6 +10,7 @@
 package merge
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
@@ -54,6 +55,12 @@ type Plan struct {
 	// IDs maps each fragment ID to the graph ID its element merges into or
 	// is added as.
 	IDs map[graph.ID]graph.ID
+	// Source names where the fragment came from, such as
+	// "importer:netplan". Compute leaves it empty; Pending sets it from the
+	// source the import was staged with. Apply records it as the source of
+	// the nodes, links and rides-over relations it adds, except for a node
+	// or link whose own Source is set.
+	Source string
 }
 
 // NodeChange is a node that merging adds or changes.
@@ -68,15 +75,26 @@ type NodeChange struct {
 	// a matched one. Values the matched node already holds with the same
 	// source are left out.
 	Attrs []graph.AttrValue
+	// MatchedBy names the attributes of the first identity key by which the
+	// fragment node matched Node; it is nil for a new node.
+	MatchedBy []string
+	// Contradicts lists the values of Attrs for an attribute of an identity
+	// key the node did not match by that replace a different value Node
+	// holds in the same state, such as another serial number for a switch
+	// matched by hostname and site. They hint that the fragment describes
+	// a replaced device or that a record is wrong.
+	Contradicts []graph.AttrValue
 }
 
 // LinkChange is a link that merging adds or changes. Its fields mean what
 // they mean in NodeChange; Link.A and Link.B are graph IDs.
 type LinkChange struct {
-	From  graph.ID
-	New   bool
-	Link  graph.Link
-	Attrs []graph.AttrValue
+	From        graph.ID
+	New         bool
+	Link        graph.Link
+	Attrs       []graph.AttrValue
+	MatchedBy   []string
+	Contradicts []graph.AttrValue
 }
 
 // RidesOver is a rides-over relation between graph elements that merging
@@ -103,7 +121,15 @@ func (p Plan) Empty() bool {
 // for each of its attributes; a partly given key matches nothing, and empty
 // values match nothing. Values are compared exactly. Links match the same
 // way among links, and a matched link must connect the nodes the fragment
-// link's ends merge into.
+// link's ends merge into. A link whose type declares its ends (see
+// types.Type.Ends) also matches a graph link it equals with its ends in
+// the opposite order: then the values of each pair of end attributes are
+// swapped before they are compared and stored, and the matched link must
+// connect the fragment link's end nodes the other way round. A link whose
+// type declares no ends, such as one identified by a circuit ID, matches
+// whichever way round it connects the matched link's nodes. Two links of
+// one fragment that are the same link given from either end are
+// duplicates.
 //
 // A fragment element that matches nothing becomes a new element whose ID
 // is derived from its type and the values of the first identity key, in
@@ -121,6 +147,12 @@ func (p Plan) Empty() bool {
 // when two fragment elements of one type share the values of an identity
 // key (ErrDuplicateIdentity), or when a fragment element gives no identity
 // key completely (ErrNoIdentity).
+//
+// A matched element may give a value for an attribute of another identity
+// key than the one it matched by that differs from the value the graph
+// holds in the same state. Compute does not refuse it but lists it in
+// Contradicts, so that the preview shows the contradiction before the
+// value is replaced.
 func Compute(g *graph.Graph, reg *types.Registry, frag importer.Fragment) (Plan, error) {
 	c := &computer{
 		g:       g,
@@ -214,7 +246,7 @@ func (c *computer) node(e importer.NodeEntry) error {
 	if !ok {
 		return fmt.Errorf("fragment node %q: %w: no node type %q", n.ID, graph.ErrUndefinedType, n.Type)
 	}
-	match, id, err := c.match(n.ID, t, e.Attrs, c.nodesOfType(t.Name))
+	match, id, _, err := c.match(n.ID, t, e.Attrs, c.nodesOfType(t.Name))
 	if err != nil {
 		return err
 	}
@@ -232,7 +264,8 @@ func (c *computer) node(e importer.NodeEntry) error {
 	}
 	existing, _ := c.g.Node(match)
 	c.p.IDs[n.ID] = match
-	c.p.Nodes = append(c.p.Nodes, NodeChange{From: n.ID, Node: existing, Attrs: c.changed(match, e.Attrs)})
+	by, contra := c.contradictions(t, match, e.Attrs)
+	c.p.Nodes = append(c.p.Nodes, NodeChange{From: n.ID, Node: existing, Attrs: c.changed(match, e.Attrs), MatchedBy: by, Contradicts: contra})
 	return nil
 }
 
@@ -252,7 +285,7 @@ func (c *computer) link(e importer.LinkEntry) error {
 		}
 		*end = mapped
 	}
-	match, id, err := c.match(l.ID, t, e.Attrs, c.linksOfType(t.Name))
+	match, id, reversed, err := c.match(l.ID, t, e.Attrs, c.linksOfType(t.Name))
 	if err != nil {
 		return err
 	}
@@ -266,15 +299,26 @@ func (c *computer) link(e importer.LinkEntry) error {
 		return nil
 	}
 	existing, _ := c.g.Link(match)
-	if existing.A != l.A || existing.B != l.B {
-		return fmt.Errorf("fragment link %q matches %q: %w: fragment connects %q and %q, graph connects %q and %q",
-			l.ID, match, ErrEndsDiffer, l.A, l.B, existing.A, existing.B)
+	attrs := e.Attrs
+	a, b := l.A, l.B
+	if reversed {
+		attrs = mirrored(t.Ends, attrs)
+		a, b = b, a
 	}
-	if err := c.checkRequired(l.ID, match, t, e.Attrs); err != nil {
+	same := existing.A == a && existing.B == b
+	if len(t.Ends) == 0 {
+		same = same || existing.A == b && existing.B == a
+	}
+	if !same {
+		return fmt.Errorf("fragment link %q matches %q: %w: fragment connects %q and %q, graph connects %q and %q",
+			l.ID, match, ErrEndsDiffer, a, b, existing.A, existing.B)
+	}
+	if err := c.checkRequired(l.ID, match, t, attrs); err != nil {
 		return err
 	}
 	c.p.IDs[l.ID] = match
-	c.p.Links = append(c.p.Links, LinkChange{From: l.ID, Link: existing, Attrs: c.changed(match, e.Attrs)})
+	by, contra := c.contradictions(t, match, attrs)
+	c.p.Links = append(c.p.Links, LinkChange{From: l.ID, Link: existing, Attrs: c.changed(match, attrs), MatchedBy: by, Contradicts: contra})
 	return nil
 }
 
@@ -357,16 +401,16 @@ func (c *computer) linksOfType(name string) []graph.ID {
 
 // match checks attrs and returns the graph element among candidates that
 // the fragment element from matches, or "" if none does, together with the
-// fragment element's identity.
-func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, candidates []graph.ID) (graph.ID, identity, error) {
+// fragment element's identity. reversed is true when the element matched
+// only with its ends swapped (see types.Type.Ends).
+func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, candidates []graph.ID) (_ graph.ID, _ identity, reversed bool, _ error) {
 	if err := c.checkAttrs(from, t, attrs); err != nil {
-		return "", nil, err
+		return "", nil, false, err
 	}
-	id := identity{}
-	for _, a := range attrs {
-		if a.Value != "" && identityAttr(t, a.Name) {
-			id[a.Name] = append(id[a.Name], a.Value)
-		}
+	id := identityOf(t, attrs)
+	var rev identity
+	if len(t.Ends) > 0 {
+		rev = identityOf(t, mirrored(t.Ends, attrs))
 	}
 	if _, ok := id.completeKey(t.Identity); !ok {
 		var missing []string
@@ -375,11 +419,11 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 				missing = append(missing, strconv.Quote(k))
 			}
 		}
-		return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrNoIdentity, strings.Join(missing, ", "))
+		return "", nil, false, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrNoIdentity, strings.Join(missing, ", "))
 	}
 	for _, p := range c.planned[t.Name] {
-		if slices.ContainsFunc(t.Identity, func(key []string) bool { return p.id.sharesKey(id, key) }) {
-			return "", nil, fmt.Errorf("fragment elements %q and %q of type %q: %w", p.from, from, t.Name, ErrDuplicateIdentity)
+		if slices.ContainsFunc(t.Identity, func(key []string) bool { return p.id.sharesKey(id, key) || p.id.sharesKey(rev, key) }) {
+			return "", nil, false, fmt.Errorf("fragment elements %q and %q of type %q: %w", p.from, from, t.Name, ErrDuplicateIdentity)
 		}
 	}
 	c.planned[t.Name] = append(c.planned[t.Name], planned{from, id})
@@ -389,15 +433,16 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 	var common []int
 	for _, cand := range candidates {
 		gid := c.graphIdentity(cand, t)
-		var by []int
-		for i, key := range t.Identity {
-			if id.sharesKey(gid, key) {
-				by = append(by, i)
-			}
+		by := sharedKeys(t, id, gid)
+		swapped := false
+		if len(by) == 0 && rev != nil {
+			by = sharedKeys(t, rev, gid)
+			swapped = true
 		}
 		if len(by) == 0 {
 			continue
 		}
+		reversed = swapped
 		if len(matches) == 0 {
 			common = by
 		} else {
@@ -407,13 +452,52 @@ func (c *computer) match(from graph.ID, t types.Type, attrs []graph.AttrValue, c
 	}
 	switch {
 	case len(matches) == 0:
-		return "", id, nil
+		return "", id, false, nil
 	case len(matches) == 1:
-		return matches[0], id, nil
+		return matches[0], id, reversed, nil
 	case len(common) == 0:
-		return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrKeysDisagree, quoteAll(matches))
+		return "", nil, false, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrKeysDisagree, quoteAll(matches))
 	}
-	return "", nil, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrAmbiguous, quoteAll(matches))
+	return "", nil, false, fmt.Errorf("fragment element %q of type %q: %w: %s", from, t.Name, ErrAmbiguous, quoteAll(matches))
+}
+
+func identityOf(t types.Type, attrs []graph.AttrValue) identity {
+	id := identity{}
+	for _, a := range attrs {
+		if a.Value != "" && identityAttr(t, a.Name) {
+			id[a.Name] = append(id[a.Name], a.Value)
+		}
+	}
+	return id
+}
+
+// sharedKeys returns the indexes of the identity keys of t that a and b
+// share.
+func sharedKeys(t types.Type, a, b identity) []int {
+	var by []int
+	for i, key := range t.Identity {
+		if a.sharesKey(b, key) {
+			by = append(by, i)
+		}
+	}
+	return by
+}
+
+// mirrored returns attrs with the names of each pair of ends swapped, so
+// that a link given from its other end reads as given from this one.
+func mirrored(ends [][2]string, attrs []graph.AttrValue) []graph.AttrValue {
+	out := slices.Clone(attrs)
+	for i, a := range out {
+		for _, p := range ends {
+			switch a.Name {
+			case p[0]:
+				out[i].Name = p[1]
+			case p[1]:
+				out[i].Name = p[0]
+			}
+		}
+	}
+	return out
 }
 
 func (c *computer) graphIdentity(id graph.ID, t types.Type) identity {
@@ -447,7 +531,7 @@ func (c *computer) checkAttrs(from graph.ID, t types.Type, attrs []graph.AttrVal
 		if !ok {
 			return fmt.Errorf("attribute %q of fragment element %q: %w: type %q does not declare it", a.Name, from, graph.ErrUndeclaredAttribute, t.Name)
 		}
-		if err := check(a.Value); err != nil {
+		if err := check(a.Value); err != nil && a.State == graph.Intended {
 			return fmt.Errorf("attribute %q of fragment element %q: %w: %w", a.Name, from, graph.ErrInvalidValue, err)
 		}
 		k := graph.AttrValue{Name: a.Name, State: a.State}
@@ -490,6 +574,34 @@ func (c *computer) checkRequired(from, id graph.ID, t types.Type, attrs []graph.
 		}
 	}
 	return nil
+}
+
+// contradictions returns the first identity key by which the fragment
+// element giving attrs matches the graph element id, and the values of
+// attrs for an attribute of a key it does not match by that replace a
+// different value that is not empty in the same state.
+func (c *computer) contradictions(t types.Type, id graph.ID, attrs []graph.AttrValue) ([]string, []graph.AttrValue) {
+	fid := identityOf(t, attrs)
+	gid := c.graphIdentity(id, t)
+	var matched [][]string
+	for _, key := range t.Identity {
+		if fid.sharesKey(gid, key) {
+			matched = append(matched, key)
+		}
+	}
+	if len(matched) == 0 {
+		return nil, nil
+	}
+	var out []graph.AttrValue
+	for _, a := range attrs {
+		if a.Value == "" || !identityAttr(t, a.Name) || slices.ContainsFunc(matched, func(key []string) bool { return slices.Contains(key, a.Name) }) {
+			continue
+		}
+		if v, ok := c.g.Attr(id, a.State, a.Name); ok && v.Value != "" && v.Value != a.Value {
+			out = append(out, a)
+		}
+	}
+	return slices.Clone(matched[0]), out
 }
 
 // changed returns the values of attrs that differ in value or source from
@@ -568,17 +680,21 @@ func Apply(g *graph.Graph, p Plan) error {
 		}
 	}
 	for _, n := range p.Nodes {
-		if err := apply(g, n.New, n.Node.ID, n.Attrs, func() error { return g.AddNode(n.Node, n.Attrs...) }); err != nil {
+		node := n.Node
+		node.Source = cmp.Or(node.Source, p.Source)
+		if err := apply(g, n.New, n.Node.ID, n.Attrs, func() error { return g.AddNode(node, n.Attrs...) }); err != nil {
 			return fmt.Errorf("apply node %q (fragment %q): %w", n.Node.ID, n.From, err)
 		}
 	}
 	for _, l := range p.Links {
-		if err := apply(g, l.New, l.Link.ID, l.Attrs, func() error { return g.AddLink(l.Link, l.Attrs...) }); err != nil {
+		link := l.Link
+		link.Source = cmp.Or(link.Source, p.Source)
+		if err := apply(g, l.New, l.Link.ID, l.Attrs, func() error { return g.AddLink(link, l.Attrs...) }); err != nil {
 			return fmt.Errorf("apply link %q (fragment %q): %w", l.Link.ID, l.From, err)
 		}
 	}
 	for _, r := range p.RidesOver {
-		if err := g.AddRidesOver(r.Upper, r.Lower); err != nil {
+		if err := g.AddRidesOver(r.Upper, r.Lower, p.Source); err != nil {
 			return fmt.Errorf("apply rides-over: %w", err)
 		}
 	}

@@ -17,3 +17,6 @@ types:
         type: integer
         required: true
     identity: [source-vtep, remote-vtep, vni]
+    ends:
+      a: [source-vtep]
+      b: [remote-vtep]
