@@ -166,7 +166,11 @@ func TestConfirmOutdatedPreview(t *testing.T) {
 	c.do(http.MethodPost, "/imports?source=netplan:web01&host=web01", input, http.StatusCreated, &first)
 	c.do(http.MethodPost, "/imports?source=netplan:web01&host=web01", input, http.StatusCreated, &second)
 	c.do(http.MethodPost, "/imports/"+first.ID+"/confirm", "", http.StatusNoContent, nil)
-	c.do(http.MethodPost, "/imports/"+second.ID+"/confirm", "", http.StatusConflict, nil)
+	var refused errorJSON
+	c.do(http.MethodPost, "/imports/"+second.ID+"/confirm", "", http.StatusConflict, &refused)
+	if refused.Code != codePreviewOutdated {
+		t.Errorf("code = %q, want %q", refused.Code, codePreviewOutdated)
+	}
 	c.do(http.MethodGet, "/imports/"+second.ID, "", http.StatusNotFound, nil)
 }
 
@@ -334,7 +338,7 @@ func (c client) send(r *http.Request, wantStatus int, out any) {
 	}
 	_, pattern := c.s.mux.Handler(r)
 	route := strings.TrimPrefix(strings.SplitN(pattern, " ", 2)[1], Prefix)
-	resp, ok := c.doc.Paths[route][strings.ToLower(method)].Responses[fmt.Sprint(rec.Code)]
+	resp, ok := c.doc.response(c.doc.Paths[route][strings.ToLower(method)], fmt.Sprint(rec.Code))
 	if !ok {
 		c.t.Fatalf("%s %s answered %d, which the OpenAPI document does not list", method, route, rec.Code)
 	}
