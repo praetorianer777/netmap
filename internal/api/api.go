@@ -71,8 +71,8 @@ var routes = []route{
 
 // Server is the API's http.Handler. It serves one graph, either an empty
 // one held in memory (New) or one that is saved elsewhere (NewForGraph).
-// The map's node positions are held in memory and start empty. It is safe
-// for concurrent use.
+// The map's node positions start empty and are held in memory unless
+// KeepPositions names where to save them. It is safe for concurrent use.
 type Server struct {
 	// mu guards g: the graph is not safe for concurrent use, so readers
 	// hold mu for reading and confirming an import holds it for writing.
