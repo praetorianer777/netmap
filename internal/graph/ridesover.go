@@ -12,11 +12,13 @@ import (
 var ErrCycle = errors.New("rides-over cycle")
 
 // AddRidesOver records that the node or link upper rides over the node or
-// link lower, for example a VXLAN tunnel over an underlay link. Recording
-// the same pair again changes nothing. It stores nothing and returns
+// link lower, for example a VXLAN tunnel over an underlay link, and records
+// source as who added the relation; an empty source is stored as
+// UnknownSource. Recording the same pair again changes nothing, not even
+// the source. It stores nothing and returns
 // ErrUnknownElement when upper or lower is not a node or link in the graph,
 // or ErrCycle when lower already rides over upper or the two are the same.
-func (g *Graph) AddRidesOver(upper, lower ID) error {
+func (g *Graph) AddRidesOver(upper, lower ID, source string) error {
 	for _, id := range []ID{upper, lower} {
 		if !g.has(id) {
 			return fmt.Errorf("%q over %q: %w: %q", upper, lower, ErrUnknownElement, id)
@@ -28,12 +30,19 @@ func (g *Graph) AddRidesOver(upper, lower ID) error {
 	if _, ok := g.over[upper][lower]; ok {
 		return nil
 	}
-	g.commit(change{kind: rideAdded, at: g.changeTime(), upper: upper, lower: lower})
+	g.commit(change{kind: rideAdded, at: g.changeTime(), upper: upper, lower: lower, source: sourceOr(source)})
 	return nil
 }
 
 // RidesOver returns the elements id rides over directly, ordered by ID.
 func (g *Graph) RidesOver(id ID) []ID { return sortedKeys(g.over[id]) }
+
+// RidesOverSource returns who recorded that upper rides over lower, and
+// false when the graph does not hold that relation.
+func (g *Graph) RidesOverSource(upper, lower ID) (string, bool) {
+	src, ok := g.rideSource[[2]ID{upper, lower}]
+	return src, ok
+}
 
 // Carries returns the elements that ride over id directly, ordered by ID.
 func (g *Graph) Carries(id ID) []ID { return sortedKeys(g.under[id]) }

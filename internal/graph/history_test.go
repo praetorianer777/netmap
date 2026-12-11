@@ -36,7 +36,7 @@ func TestGraphAtPastTime(t *testing.T) {
 	clock = t3
 	mustSetAttr(t, g, "sw1", Observed, "mtu", "1500", "collector:snmp")
 	mustAddLink(t, g, Link{ID: "backup", Layer: Physical, A: "sw1", B: "sw2"})
-	if err := g.AddRidesOver("cable1", "tunnel"); !errors.Is(err, ErrCycle) {
+	if err := g.AddRidesOver("cable1", "tunnel", "user:test"); !errors.Is(err, ErrCycle) {
 		t.Fatalf("cyclic rides-over: got %v, want ErrCycle", err)
 	}
 	if err := g.SetAttr("sw2", Observed, "mtu", "1500", ""); !errors.Is(err, ErrNoSource) {

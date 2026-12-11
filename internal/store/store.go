@@ -14,19 +14,29 @@
 //	v         format version, 1
 //	kind      a graph.RecordKind such as "node-added" or "value-set"
 //	at        time of the change, RFC 3339 with nanoseconds
-//	node      {"id","type","layer"} for node-added
-//	link      {"id","type","layer","a","b"} for link-added
+//	node      {"id","type","layer","source"} for node-added
+//	link      {"id","type","layer","a","b","source"} for link-added
 //	upper     upper element for rides-over-added and rides-over-removed
 //	lower     lower element for the same
 //	id        element for value-set, value-removed, node-placed,
-//	          node-removed and link-removed
+//	          node-removed, link-removed and type-changed
 //	attr      {"name","state","value","source"} for value-set; name and
 //	          state for value-removed
 //	attrs     list of attr objects: the initial values of node-added and
 //	          link-added
-//	location  {"id","name","level","parent"} for location-added; name is
-//	          optional, since files written before it existed lack it
+//	location  {"id","name","level","parent","source"} for location-added;
+//	          name is optional, since files written before it existed
+//	          lack it
 //	place     location for node-placed
+//	type      new type for type-changed; files written before elements
+//	          could be given another type have no such records
+//	source    who added the relation for rides-over-added, who placed
+//	          the node for node-placed, and who changed the type for
+//	          type-changed
+//
+// The source of a node, link, location, rides-over relation or placement is
+// optional, since files written before netmap recorded it lack it; such
+// records load with graph.UnknownSource.
 //
 // Empty fields are left out. A store refuses to open a file with a line of
 // a version it does not know, so a later format can be introduced with a
@@ -232,17 +242,19 @@ func (s *Store) Close() error {
 }
 
 type nodeJSON struct {
-	ID    graph.ID    `json:"id"`
-	Type  string      `json:"type"`
-	Layer graph.Layer `json:"layer"`
+	ID     graph.ID    `json:"id"`
+	Type   string      `json:"type"`
+	Layer  graph.Layer `json:"layer"`
+	Source string      `json:"source,omitempty"`
 }
 
 type linkJSON struct {
-	ID    graph.ID    `json:"id"`
-	Type  string      `json:"type"`
-	Layer graph.Layer `json:"layer"`
-	A     graph.ID    `json:"a"`
-	B     graph.ID    `json:"b"`
+	ID     graph.ID    `json:"id"`
+	Type   string      `json:"type"`
+	Layer  graph.Layer `json:"layer"`
+	A      graph.ID    `json:"a"`
+	B      graph.ID    `json:"b"`
+	Source string      `json:"source,omitempty"`
 }
 
 type attrJSON struct {
@@ -257,6 +269,7 @@ type locationJSON struct {
 	Name   string      `json:"name,omitempty"`
 	Level  graph.Level `json:"level"`
 	Parent graph.ID    `json:"parent,omitempty"`
+	Source string      `json:"source,omitempty"`
 }
 
 type recordJSON struct {
@@ -272,19 +285,21 @@ type recordJSON struct {
 	Attrs    []attrJSON       `json:"attrs,omitempty"`
 	Location *locationJSON    `json:"location,omitempty"`
 	Place    graph.ID         `json:"place,omitempty"`
+	Type     string           `json:"type,omitempty"`
+	Source   string           `json:"source,omitempty"`
 }
 
 func encode(r graph.Record) ([]byte, error) {
-	j := recordJSON{V: Version, Kind: r.Kind, At: r.At, Upper: r.Upper, Lower: r.Lower, ID: r.ID, Place: r.Place}
+	j := recordJSON{V: Version, Kind: r.Kind, At: r.At, Upper: r.Upper, Lower: r.Lower, ID: r.ID, Place: r.Place, Type: r.Type, Source: r.Source}
 	switch r.Kind {
 	case graph.RecordNodeAdded:
-		j.Node = &nodeJSON{r.Node.ID, r.Node.Type, r.Node.Layer}
+		j.Node = &nodeJSON{r.Node.ID, r.Node.Type, r.Node.Layer, r.Node.Source}
 	case graph.RecordLinkAdded:
-		j.Link = &linkJSON{r.Link.ID, r.Link.Type, r.Link.Layer, r.Link.A, r.Link.B}
+		j.Link = &linkJSON{r.Link.ID, r.Link.Type, r.Link.Layer, r.Link.A, r.Link.B, r.Link.Source}
 	case graph.RecordValueSet, graph.RecordValueRemoved:
 		j.Attr = &attrJSON{r.Attr.Name, r.Attr.State, r.Attr.Value, r.Attr.Source}
 	case graph.RecordLocationAdded:
-		j.Location = &locationJSON{r.Location.ID, r.Location.Name, r.Location.Level, r.Location.Parent}
+		j.Location = &locationJSON{r.Location.ID, r.Location.Name, r.Location.Level, r.Location.Parent, r.Location.Source}
 	}
 	for _, a := range r.Attrs {
 		j.Attrs = append(j.Attrs, attrJSON{a.Name, a.State, a.Value, a.Source})
@@ -315,12 +330,12 @@ func decode(line []byte) (graph.Record, error) {
 	if j.V != Version {
 		return graph.Record{}, versionError(j.V)
 	}
-	r := graph.Record{Kind: j.Kind, At: j.At, Upper: j.Upper, Lower: j.Lower, ID: j.ID, Place: j.Place}
+	r := graph.Record{Kind: j.Kind, At: j.At, Upper: j.Upper, Lower: j.Lower, ID: j.ID, Place: j.Place, Type: j.Type, Source: j.Source}
 	if j.Node != nil {
-		r.Node = graph.Node{ID: j.Node.ID, Type: j.Node.Type, Layer: j.Node.Layer}
+		r.Node = graph.Node{ID: j.Node.ID, Type: j.Node.Type, Layer: j.Node.Layer, Source: j.Node.Source}
 	}
 	if j.Link != nil {
-		r.Link = graph.Link{ID: j.Link.ID, Type: j.Link.Type, Layer: j.Link.Layer, A: j.Link.A, B: j.Link.B}
+		r.Link = graph.Link{ID: j.Link.ID, Type: j.Link.Type, Layer: j.Link.Layer, A: j.Link.A, B: j.Link.B, Source: j.Link.Source}
 	}
 	if j.Attr != nil {
 		r.Attr = graph.AttrValue{Name: j.Attr.Name, State: j.Attr.State, Value: j.Attr.Value, Source: j.Attr.Source}
@@ -329,7 +344,7 @@ func decode(line []byte) (graph.Record, error) {
 		r.Attrs = append(r.Attrs, graph.AttrValue{Name: a.Name, State: a.State, Value: a.Value, Source: a.Source})
 	}
 	if j.Location != nil {
-		r.Location = graph.Location{ID: j.Location.ID, Name: j.Location.Name, Level: j.Location.Level, Parent: j.Location.Parent}
+		r.Location = graph.Location{ID: j.Location.ID, Name: j.Location.Name, Level: j.Location.Level, Parent: j.Location.Parent, Source: j.Location.Source}
 	}
 	return r, nil
 }

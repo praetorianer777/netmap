@@ -107,6 +107,7 @@ func (g *Graph) dropElement(id ID) {
 	if loc, ok := g.placed[id]; ok {
 		delete(g.inside[loc], id)
 		delete(g.placed, id)
+		delete(g.placeSource, id)
 	}
 }
 

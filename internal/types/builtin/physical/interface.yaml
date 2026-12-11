@@ -11,8 +11,10 @@ types:
         description: Interface name as the device reports it, such as eth0 or xe-0/0/1.
         required: true
       - name: mac-address
-        description: Hardware address of the interface.
+        description: Hardware address of the interface when it is a 6-byte MAC address.
         type: mac-address
+      - name: hardware-address
+        description: Hardware address of the interface when it is not a 6-byte MAC address, such as an InfiniBand or FireWire address, as the device reports it.
       - name: speed-mbps
         description: Configured speed in megabits per second.
         type: integer
