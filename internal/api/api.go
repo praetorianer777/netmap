@@ -404,6 +404,7 @@ type importJSON struct {
 	Importer string        `json:"importer"`
 	Source   string        `json:"source"`
 	Preview  merge.Preview `json:"preview"`
+	Notes    []string      `json:"notes,omitempty"`
 }
 
 type ambiguousJSON struct {
@@ -465,7 +466,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	s.formats[staged.ID] = imp.Name()
 	s.formatsMu.Unlock()
 	w.Header().Set("Location", Prefix+"/imports/"+staged.ID)
-	writeJSON(w, http.StatusCreated, importJSON{staged.ID, imp.Name(), staged.Source, staged.Preview})
+	writeJSON(w, http.StatusCreated, importJSON{staged.ID, imp.Name(), staged.Source, staged.Preview, staged.Notes})
 }
 
 // Error codes of a 422 from POST /imports about the host an input
@@ -642,7 +643,7 @@ func (s *Server) getImport(w http.ResponseWriter, r *http.Request) {
 	s.formatsMu.Lock()
 	format := s.formats[staged.ID]
 	s.formatsMu.Unlock()
-	writeJSON(w, http.StatusOK, importJSON{staged.ID, format, staged.Source, staged.Preview})
+	writeJSON(w, http.StatusOK, importJSON{staged.ID, format, staged.Source, staged.Preview, staged.Notes})
 }
 
 func (s *Server) confirmImport(w http.ResponseWriter, r *http.Request) {
