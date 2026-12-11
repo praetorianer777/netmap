@@ -1,6 +1,7 @@
 package graph_test
 
 import (
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -104,16 +105,16 @@ func TestDriftComparesByValueType(t *testing.T) {
 			if err := g.SetAttr(graph.ID(tc.id), graph.Observed, tc.attr, tc.observed, "collector:snmp"); err != nil {
 				t.Fatal(err)
 			}
-			got := g.Drift()
+			got := slices.DeleteFunc(g.Drift(), func(d graph.Drift) bool { return d.Kind != graph.DriftMismatch })
 			if !tc.drift {
 				if len(got) != 0 {
-					t.Fatalf("Drift() = %+v, want none", got)
+					t.Fatalf("Drift() mismatches = %+v, want none", got)
 				}
 				return
 			}
 			if len(got) != 1 || got[0].ID != graph.ID(tc.id) || got[0].Name != tc.attr ||
 				got[0].Intended.Value != tc.intended || got[0].Observed.Value != tc.observed {
-				t.Fatalf("Drift() = %+v, want one drift of %s.%s with both values as written", got, tc.id, tc.attr)
+				t.Fatalf("Drift() mismatches = %+v, want one drift of %s.%s with both values as written", got, tc.id, tc.attr)
 			}
 		})
 	}

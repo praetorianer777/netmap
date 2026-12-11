@@ -12,12 +12,13 @@ type driftReportJSON struct {
 }
 
 type driftJSON struct {
-	ID   graph.ID `json:"id"`
-	Name string   `json:"name"`
-	// Intended is nil when a malformed observed value has no intended
-	// value beside it.
+	ID   graph.ID        `json:"id"`
+	Name string          `json:"name"`
+	Kind graph.DriftKind `json:"kind"`
+	// Intended and Observed are nil when the attribute has no value in
+	// that state.
 	Intended *datedValueJSON `json:"intended,omitempty"`
-	Observed datedValueJSON  `json:"observed"`
+	Observed *datedValueJSON `json:"observed,omitempty"`
 }
 
 type datedValueJSON struct {
@@ -52,10 +53,14 @@ func (s *Server) getDrift(w http.ResponseWriter, r *http.Request) {
 	out := driftReportJSON{Drift: []driftJSON{}}
 	s.mu.RLock()
 	for _, d := range s.g.DriftOf(q) {
-		dj := driftJSON{ID: d.ID, Name: d.Name, Observed: s.datedValue(d.ID, d.Name, graph.Observed, d.Observed)}
+		dj := driftJSON{ID: d.ID, Name: d.Name, Kind: d.Kind}
 		if d.Intended.Source != "" {
 			in := s.datedValue(d.ID, d.Name, graph.Intended, d.Intended)
 			dj.Intended = &in
+		}
+		if d.Observed.Source != "" {
+			ob := s.datedValue(d.ID, d.Name, graph.Observed, d.Observed)
+			dj.Observed = &ob
 		}
 		out.Drift = append(out.Drift, dj)
 	}

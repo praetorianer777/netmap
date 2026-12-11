@@ -1281,7 +1281,7 @@
       "get": {
         "operationId": "getDrift",
         "summary": "Attributes whose intended and observed values differ, optionally narrowed to some elements, layers or attributes.",
-        "description": "Lists every attribute of a node or link that has both an intended and an observed value that do not denote the same value of the attribute's value type, and every attribute whose observed value is malformed, with or without an intended value, ordered by element id and then attribute name. Each of the parameters element, layer and attr may be given several times. Several values of one parameter widen the list (OR); different parameters narrow it (AND): layer=l2&layer=l3&attr=mtu lists MTU drift of elements on l2 or l3. Without parameters all drift is listed. An element id or attribute name the graph does not hold matches nothing.",
+        "description": "Lists every attribute of a node or link that has both an intended and an observed value that do not denote the same value of the attribute's value type, every attribute that has an intended value but no observed value, and every attribute whose observed value is malformed, with or without an intended value, ordered by element id and then attribute name. Each of the parameters element, layer and attr may be given several times. Several values of one parameter widen the list (OR); different parameters narrow it (AND): layer=l2&layer=l3&attr=mtu lists MTU drift of elements on l2 or l3. Without parameters all drift is listed. An element id or attribute name the graph does not hold matches nothing.",
         "parameters": [
           {
             "name": "element",
@@ -3055,7 +3055,7 @@
       "Drift": {
         "type": "object",
         "additionalProperties": false,
-        "description": "An attribute whose intended value differs from its observed value, or whose observed value is malformed.",
+        "description": "An attribute whose intended value differs from its observed value, whose intended value was never observed, or whose observed value is malformed.",
         "properties": {
           "id": {
             "type": "string",
@@ -3065,18 +3065,28 @@
             "type": "string",
             "description": "The attribute name."
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "mismatch",
+              "never-observed",
+              "never-intended"
+            ],
+            "description": "mismatch: the attribute has an intended and an observed value that differ, or a malformed observed value beside an intended one. never-observed: it has an intended value but no observed value. never-intended: it has a malformed observed value but no intended value."
+          },
           "intended": {
             "$ref": "#/components/schemas/DatedValue",
-            "description": "Absent when a malformed observed value has no intended value beside it."
+            "description": "Absent when the attribute has no intended value."
           },
           "observed": {
-            "$ref": "#/components/schemas/DatedValue"
+            "$ref": "#/components/schemas/DatedValue",
+            "description": "Absent when the attribute has no observed value."
           }
         },
         "required": [
           "id",
           "name",
-          "observed"
+          "kind"
         ]
       },
       "DatedValue": {

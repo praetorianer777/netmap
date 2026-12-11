@@ -5,13 +5,32 @@ import (
 	"slices"
 )
 
+// DriftKind says how the intended and observed values of a drifting
+// attribute disagree.
+type DriftKind string
+
+const (
+	// DriftMismatch is an attribute with an intended and an observed value
+	// that differ, or whose observed value is malformed beside an intended
+	// value.
+	DriftMismatch DriftKind = "mismatch"
+	// DriftNeverObserved is an attribute with an intended value but no
+	// observed value.
+	DriftNeverObserved DriftKind = "never-observed"
+	// DriftNeverIntended is an attribute with a malformed observed value but
+	// no intended value.
+	DriftNeverIntended DriftKind = "never-intended"
+)
+
 // Drift is an attribute whose intended value differs from its observed
-// value, or whose observed value is malformed (see Graph.Malformed).
-// Intended is the zero Value, with an empty Source, when a malformed
-// observed value has no intended value beside it.
+// value, whose intended value was never observed, or whose observed value
+// is malformed (see Graph.Malformed). Intended or Observed is the zero
+// Value, with an empty Source, when the attribute has no value in that
+// state.
 type Drift struct {
 	ID       ID
 	Name     string
+	Kind     DriftKind
 	Intended Value
 	Observed Value
 }
@@ -37,9 +56,10 @@ func (q DriftQuery) keeps(id ID, layer Layer, name string) bool {
 
 // Drift returns every attribute of every node and link that has both an
 // intended and an observed value that do not denote the same value of the
-// attribute's value type (see Types.AttrEqual), and every attribute whose
-// observed value is malformed, with or without an intended value, ordered
-// by element ID and then attribute name. Values of an attribute the type
+// attribute's value type (see Types.AttrEqual), every attribute that has an
+// intended value but no observed value, and every attribute whose observed
+// value is malformed, with or without an intended value, ordered by element
+// ID and then attribute name. Values of an attribute the type
 // does not declare compare as exact strings.
 func (g *Graph) Drift() []Drift { return g.DriftOf(DriftQuery{}) }
 
@@ -50,13 +70,22 @@ func (g *Graph) DriftOf(q DriftQuery) []Drift {
 	var out []Drift
 	for id, attrs := range g.attrs {
 		layer := g.layerOf(id)
-		for k, got := range attrs {
-			if k.state != Observed || !q.keeps(id, layer, k.name) {
+		for k, v := range attrs {
+			if !q.keeps(id, layer, k.name) {
+				continue
+			}
+			if k.state == Intended {
+				if _, ok := attrs[attrKey{k.name, Observed}]; !ok {
+					out = append(out, Drift{ID: id, Name: k.name, Kind: DriftNeverObserved, Intended: v})
+				}
 				continue
 			}
 			want, ok := attrs[attrKey{k.name, Intended}]
-			if g.malformed(id, k.name, got.Value) != "" || ok && !g.sameValue(id, k.name, want.Value, got.Value) {
-				out = append(out, Drift{ID: id, Name: k.name, Intended: want, Observed: got})
+			switch {
+			case !ok && g.malformed(id, k.name, v.Value) != "":
+				out = append(out, Drift{ID: id, Name: k.name, Kind: DriftNeverIntended, Observed: v})
+			case ok && (g.malformed(id, k.name, v.Value) != "" || !g.sameValue(id, k.name, want.Value, v.Value)):
+				out = append(out, Drift{ID: id, Name: k.name, Kind: DriftMismatch, Intended: want, Observed: v})
 			}
 		}
 	}
