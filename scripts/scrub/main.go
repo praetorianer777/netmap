@@ -123,7 +123,7 @@ func run(inDir, outDir string, report io.Writer) error {
 			}
 		}
 	}
-	m.buildHostRe()
+	m.buildNameIndex()
 
 	for _, f := range files {
 		if f.json != nil {
@@ -224,7 +224,7 @@ func boundary(c byte, kind string) bool {
 	switch kind {
 	case "ipv4":
 		return c < '0' || c > '9'
-	case "host":
+	case "host", "domain":
 		return !isAlnum(c)
 	}
 	return !isAlnum(c) && c != ':'
@@ -253,9 +253,9 @@ func (m *Mapper) leaks(files []*input) map[string]int {
 		texts = append(texts, strings.ToLower(f.name+"\n"+string(f.out)))
 	}
 	found := map[string]int{}
-	for _, kind := range []string{"ipv4", "ipv6", "mac", "host"} {
+	for _, kind := range []string{"ipv4", "ipv6", "mac", "host", "domain"} {
 		for real := range m.reals[kind] {
-			if m.fakeSet[real] {
+			if m.fakeSet[real] || kind == "domain" && !strings.Contains(real, ".") {
 				continue
 			}
 			needles := []string{real}
