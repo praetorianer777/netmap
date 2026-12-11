@@ -8,23 +8,30 @@ import {
   useNodesState,
   type Edge,
   type NodeTypes,
+  type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { fetchGraph, type Graph, type Layer } from '../api';
 import { ElementNode, layerFill } from './ElementNode';
 import { LAYERS, visibleElements } from './filter';
 import { layout, type ElementNode as ElementNodeType } from './layout';
+import { fetchPositions, placeStored, savePositions } from './positions';
 import { useUnderlayHighlight } from './useUnderlayHighlight';
 
 const nodeTypes: NodeTypes = { element: ElementNode };
 const allLayers: ReadonlySet<Layer> = new Set(LAYERS);
 const noGraph: Graph = { nodes: [], links: [] };
 
+const keepPositions: OnNodeDrag<ElementNodeType> = (_event, _node, dragged) => {
+  savePositions(dragged).catch((err: unknown) => console.error('The new node positions could not be stored:', err));
+};
+
 /**
  * The map of the network: every node and link of the graph, laid out once
- * when it loads. Users pan, zoom and drag nodes; the new positions live only
- * in this view. Nodes and links off the given layers are hidden, not removed,
- * so the others keep their place. Selecting a node or link highlights what it
+ * when it loads. Users pan, zoom and drag nodes; a dragged node's position is
+ * stored on the server and wins over the layout whenever the map loads again.
+ * Nodes and links off the given layers are hidden, not removed, so the others
+ * keep their place. Selecting a node or link highlights what it
  * rides over.
  */
 export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer> }) {
@@ -39,10 +46,11 @@ export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer
 
   useEffect(() => {
     const ctl = new AbortController();
-    fetchGraph(ctl.signal)
-      .then((g) => {
+    Promise.all([fetchGraph(ctl.signal), fetchPositions(ctl.signal)])
+      .then(async ([g, stored]) => {
         setGraph(g);
-        return layout(g);
+        const laid = await layout(g);
+        return { ...laid, nodes: placeStored(laid.nodes, stored) };
       })
       .then((g) => {
         setNodes(g.nodes);
@@ -74,6 +82,7 @@ export function TopologyMap({ layers = allLayers }: { layers?: ReadonlySet<Layer
       nodeTypes={nodeTypes}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
+      onNodeDragStop={keepPositions}
       onNodeClick={shown.select}
       onEdgeClick={shown.select}
       onPaneClick={shown.clear}

@@ -433,6 +433,65 @@
           }
         }
       }
+    },
+    "/positions": {
+      "get": {
+        "operationId": "getPositions",
+        "summary": "Where the map places nodes the user has moved.",
+        "description": "Returns every stored node position. A position may name a node the graph does not hold (any more): positions are kept so that a node coming back with a later import returns to where the user put it. Nodes without a position are laid out by the web interface. Positions are held in memory and start empty when the program starts.",
+        "responses": {
+          "200": {
+            "description": "The stored positions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Positions"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putPositions",
+        "summary": "Store node positions.",
+        "description": "Stores the position of every node the body names, replacing its earlier position; positions of other nodes stay. Node IDs are not checked against the graph. Each position needs finite x and y. A body with any invalid entry stores nothing. The body may hold at most 8 MiB (8388608 bytes).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Positions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Stored."
+          },
+          "400": {
+            "description": "The body is not a positions document, or an entry lacks a node ID, x or y.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 8 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -939,6 +998,39 @@
           "action",
           "upper",
           "lower"
+        ]
+      },
+      "Positions": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "positions": {
+            "type": "object",
+            "description": "Positions by node ID.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Position"
+            }
+          }
+        },
+        "required": [
+          "positions"
+        ]
+      },
+      "Position": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Where a node sits on the map, in the map's coordinates: x grows to the right, y downwards.",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
         ]
       }
     }
