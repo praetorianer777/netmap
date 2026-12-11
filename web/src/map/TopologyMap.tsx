@@ -10,26 +10,32 @@ import {
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { fetchGraph } from '../api';
+import { fetchGraph, type Graph } from '../api';
 import { ElementNode, layerFill } from './ElementNode';
 import { layout, type ElementNode as ElementNodeType } from './layout';
+import { useUnderlayHighlight } from './useUnderlayHighlight';
 
 const nodeTypes: NodeTypes = { element: ElementNode };
 
 /**
  * The map of the network: every node and link of the graph, laid out once
  * when it loads. Users pan, zoom and drag nodes; the new positions live only
- * in this view.
+ * in this view. Selecting a node or link highlights what it rides over.
  */
 export function TopologyMap() {
   const [nodes, setNodes, onNodesChange] = useNodesState<ElementNodeType>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | Error>('loading');
+  const [graph, setGraph] = useState<Graph>();
+  const shown = useUnderlayHighlight(graph, nodes, edges);
 
   useEffect(() => {
     const ctl = new AbortController();
     fetchGraph(ctl.signal)
-      .then(layout)
+      .then((g) => {
+        setGraph(g);
+        return layout(g);
+      })
       .then((g) => {
         setNodes(g.nodes);
         setEdges(g.edges);
@@ -55,11 +61,14 @@ export function TopologyMap() {
   }
   return (
     <ReactFlow
-      nodes={nodes}
-      edges={edges}
+      nodes={shown.nodes}
+      edges={shown.edges}
       nodeTypes={nodeTypes}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
+      onNodeClick={shown.select}
+      onEdgeClick={shown.select}
+      onPaneClick={shown.clear}
       nodesDraggable
       nodesConnectable={false}
       panOnDrag
