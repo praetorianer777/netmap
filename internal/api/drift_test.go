@@ -86,3 +86,46 @@ func TestDrift(t *testing.T) {
 		c.do(http.MethodGet, "/drift"+q, "", http.StatusBadRequest, nil)
 	}
 }
+
+func TestDriftShowsMalformedObservedValues(t *testing.T) {
+	s := newTestServer(t)
+	c := client{t: t, s: s, doc: openAPIDoc(t)}
+
+	for _, id := range []graph.ID{"sw1", "sw2"} {
+		if err := s.g.AddNode(graph.Node{ID: id, Type: "switch", Layer: graph.Physical},
+			graph.AttrValue{Name: "hostname", State: graph.Observed, Value: string(id), Source: "test"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.g.SetAttr("sw1", graph.Observed, "management-address", "10.0.0.300", "collector:snmp"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.g.SetAttr("sw2", graph.Intended, "management-address", "10.0.0.2", "user:alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.g.SetAttr("sw2", graph.Observed, "management-address", "10.0.0.2/24", "collector:snmp"); err != nil {
+		t.Fatal(err)
+	}
+
+	var got driftReportJSON
+	c.do(http.MethodGet, "/drift", "", http.StatusOK, &got)
+	if len(got.Drift) != 2 {
+		t.Fatalf("GET drift = %+v, want the two malformed addresses", got.Drift)
+	}
+	if d := got.Drift[0]; d.ID != "sw1" || d.Intended != nil || d.Observed.Value != "10.0.0.300" || d.Observed.Malformed == "" {
+		t.Errorf("GET drift [0] = %+v, want sw1 observed 10.0.0.300 marked malformed without an intended value", d)
+	}
+	if d := got.Drift[1]; d.ID != "sw2" || d.Intended == nil || d.Intended.Value != "10.0.0.2" || d.Intended.Malformed != "" ||
+		d.Observed.Value != "10.0.0.2/24" || d.Observed.Malformed == "" {
+		t.Errorf("GET drift [1] = %+v, want sw2 intended 10.0.0.2 and observed 10.0.0.2/24 marked malformed", d)
+	}
+
+	var n nodeJSON
+	c.do(http.MethodGet, "/nodes/sw2", "", http.StatusOK, &n)
+	for _, a := range n.Attrs {
+		wantMalformed := a.Name == "management-address" && a.State == graph.Observed
+		if (a.Malformed != "") != wantMalformed {
+			t.Errorf("GET nodes/sw2 attribute %s %s malformed = %q, want malformed: %v", a.Name, a.State, a.Malformed, wantMalformed)
+		}
+	}
+}
