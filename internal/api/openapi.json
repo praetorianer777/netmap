@@ -1281,7 +1281,7 @@
       "get": {
         "operationId": "getDrift",
         "summary": "Attributes whose intended and observed values differ, optionally narrowed to some elements, layers or attributes.",
-        "description": "Lists every attribute of a node or link that has both an intended and an observed value that do not denote the same value of the attribute's value type, every attribute that has an intended value but no observed value, every attribute that has an observed value but no intended value, and every attribute whose observed value is malformed, ordered by element id and then attribute name. Each of the parameters element, layer and attr may be given several times. Several values of one parameter widen the list (OR); different parameters narrow it (AND): layer=l2&layer=l3&attr=mtu lists MTU drift of elements on l2 or l3. Without parameters all drift is listed. An element id or attribute name the graph does not hold matches nothing.",
+        "description": "Lists every attribute of a node or link that has both an intended and an observed value that do not denote the same value of the attribute's value type, every attribute that has an intended value but no observed value, every attribute that has an observed value but no intended value, and every attribute whose observed value is malformed, ordered by element id and then attribute name. Drift whose observed value is older than its intended value is marked notYetObserved. Each of the parameters element, layer and attr may be given several times. Several values of one parameter widen the list (OR); different parameters narrow it (AND): layer=l2&layer=l3&attr=mtu lists MTU drift of elements on l2 or l3. Without parameters all drift is listed. An element id or attribute name the graph does not hold matches nothing.",
         "parameters": [
           {
             "name": "element",
@@ -3081,12 +3081,17 @@
           "observed": {
             "$ref": "#/components/schemas/DatedValue",
             "description": "Absent when the attribute has no observed value."
+          },
+          "notYetObserved": {
+            "type": "boolean",
+            "description": "True when the observed value is older than the intended value: the network has not been observed since the intended change, so the difference may only be pending."
           }
         },
         "required": [
           "id",
           "name",
-          "kind"
+          "kind",
+          "notYetObserved"
         ]
       },
       "DatedValue": {

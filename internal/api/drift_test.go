@@ -174,3 +174,39 @@ func TestDriftShowsObservedValuesNeverIntended(t *testing.T) {
 		t.Errorf("GET drift [0] = %+v, want sw1 hostname never intended with observed sw1 and no intended value", d)
 	}
 }
+
+func TestDriftMarksObservationsOlderThanIntent(t *testing.T) {
+	s := newTestServer(t)
+	c := client{t: t, s: s, doc: openAPIDoc(t)}
+
+	if err := s.g.AddNode(graph.Node{ID: "sw1", Type: "switch", Layer: graph.Physical},
+		graph.AttrValue{Name: "hostname", State: graph.Observed, Value: "sw1", Source: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []struct {
+		id                  graph.ID
+		state               graph.State
+		name, value, source string
+	}{
+		{"sw1", graph.Intended, "vendor", "Juniper", "user:alice"},
+		{"sw1", graph.Observed, "vendor", "Arista", "collector:snmp"},
+		{"sw1", graph.Observed, "model", "QFX5110", "collector:snmp"},
+		{"sw1", graph.Intended, "model", "QFX5120", "user:alice"},
+	} {
+		if err := s.g.SetAttr(v.id, v.state, v.name, v.value, v.source); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var got driftReportJSON
+	c.do(http.MethodGet, "/drift?attr=model&attr=vendor", "", http.StatusOK, &got)
+	if len(got.Drift) != 2 {
+		t.Fatalf("GET drift = %+v, want model and vendor", got.Drift)
+	}
+	if d := got.Drift[0]; d.Name != "model" || !d.NotYetObserved {
+		t.Errorf("GET drift [0] = %+v, want model marked not yet observed since its intended value is newer", d)
+	}
+	if d := got.Drift[1]; d.Name != "vendor" || d.NotYetObserved {
+		t.Errorf("GET drift [1] = %+v, want vendor not marked since it was observed after the intent", d)
+	}
+}

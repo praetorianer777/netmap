@@ -33,6 +33,10 @@ type Drift struct {
 	Kind     DriftKind
 	Intended Value
 	Observed Value
+	// NotYetObserved is set when the observed value is older than the
+	// intended value, so the network has not been observed since the
+	// intended change.
+	NotYetObserved bool
 }
 
 // DriftQuery narrows a drift list. Each field that is not empty keeps only
@@ -59,7 +63,8 @@ func (q DriftQuery) keeps(id ID, layer Layer, name string) bool {
 // attribute's value type (see Types.AttrEqual), every attribute that has an
 // intended value but no observed value or an observed value but no intended
 // value, and every attribute whose observed value is malformed, ordered by
-// element ID and then attribute name. Values of an attribute the type
+// element ID and then attribute name. Drift whose observed value is older
+// than its intended value is marked NotYetObserved. Values of an attribute the type
 // does not declare compare as exact strings.
 func (g *Graph) Drift() []Drift { return g.DriftOf(DriftQuery{}) }
 
@@ -85,7 +90,7 @@ func (g *Graph) DriftOf(q DriftQuery) []Drift {
 			case !ok:
 				out = append(out, Drift{ID: id, Name: k.name, Kind: DriftNeverIntended, Observed: v})
 			case ok && (g.malformed(id, k.name, v.Value) != "" || !g.sameValue(id, k.name, want.Value, v.Value)):
-				out = append(out, Drift{ID: id, Name: k.name, Kind: DriftMismatch, Intended: want, Observed: v})
+				out = append(out, Drift{ID: id, Name: k.name, Kind: DriftMismatch, Intended: want, Observed: v, NotYetObserved: v.At.Before(want.At)})
 			}
 		}
 	}
