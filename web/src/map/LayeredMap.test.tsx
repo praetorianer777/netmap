@@ -68,10 +68,11 @@ test("map shows only the selected layers", async (ctx) => {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(
-			async () =>
-				new Response(JSON.stringify(graph), {
-					headers: { "Content-Type": "application/json" },
-				}),
+			async (url: string) =>
+				new Response(
+					JSON.stringify(url.endsWith("/locations") ? { locations: [] } : graph),
+					{ headers: { "Content-Type": "application/json" } },
+				),
 		),
 	);
 
@@ -120,10 +121,13 @@ test("hidden-layer endpoints are shown muted", async (ctx) => {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(
-			async () =>
-				new Response(JSON.stringify(graph), {
-					headers: { "Content-Type": "application/json" },
-				}),
+			async (url: string) =>
+				new Response(
+					JSON.stringify(
+						url.endsWith("/locations") ? { locations: [] } : graph,
+					),
+					{ headers: { "Content-Type": "application/json" } },
+				),
 		),
 	);
 
