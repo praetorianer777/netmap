@@ -321,7 +321,12 @@ type client struct {
 
 func (c client) do(method, path, body string, wantStatus int, out any) {
 	c.t.Helper()
-	r := httptest.NewRequest(method, Prefix+path, strings.NewReader(body))
+	c.send(httptest.NewRequest(method, Prefix+path, strings.NewReader(body)), wantStatus, out)
+}
+
+func (c client) send(r *http.Request, wantStatus int, out any) {
+	c.t.Helper()
+	method, path := r.Method, r.URL.Path
 	rec := httptest.NewRecorder()
 	c.s.ServeHTTP(rec, r)
 	if rec.Code != wantStatus {
