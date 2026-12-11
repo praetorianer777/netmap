@@ -3,6 +3,7 @@ import {
   Background,
   Controls,
   MiniMap,
+  Panel,
   ReactFlow,
   useEdgesState,
   useNodesState,
@@ -53,7 +54,8 @@ const keepPositions: OnNodeDrag<ElementNodeType> = (_event, _node, dragged) => {
  * members stand and never stored; double-clicking it asks onExpandSite to
  * expand it. Nodes in placements count as placed there when sites collapse.
  * Selecting a node or link highlights what it rides over and tells
- * onSelectNode which node, if any, is selected. A
+ * onSelectNode which node, if any, is selected; a button then switches the
+ * highlight to what rides over the selection, its overlay, and back. A
  * large graph zoomed out is drawn on a canvas, where nodes keep their place
  * but are neither labelled nor draggable.
  */
@@ -163,6 +165,18 @@ export function TopologyMap({
       <Background />
       <Controls showInteractive={false} fitViewOptions={large ? { includeHiddenNodes: true } : undefined} />
       {!overview && <MiniMap pannable zoomable nodeColor={(n) => layerFill[(n as ElementNodeType).data.layer]} />}
+      {shown.selected !== undefined && (
+        <Panel position="top-right">
+          <button
+            type="button"
+            aria-pressed={shown.direction === 'overlay'}
+            className="rounded border border-slate-300 bg-white px-2 py-1 text-sm shadow-sm hover:bg-slate-50 aria-pressed:bg-sky-100"
+            onClick={() => shown.setDirection(shown.direction === 'overlay' ? 'underlay' : 'overlay')}
+          >
+            Show overlay
+          </button>
+        </Panel>
+      )}
       {large && (
         <OverviewCanvas nodes={shown.nodes} edges={shown.edges} active={overview} onOverview={setZoomedOut} pick={pick} />
       )}
