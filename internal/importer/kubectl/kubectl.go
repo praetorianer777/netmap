@@ -27,6 +27,10 @@
 // k8s-ingress carries its hosts and paths, each path prefixed by its
 // rule's host, and rides over each Service of its namespace it routes to.
 //
+// NetworkPolicies become no elements: each workload carries the names of
+// the policies that select its pods, by its pod template's labels, and
+// whether they restrict its incoming and its outgoing traffic.
+//
 // Other kinds in the list, such as Jobs, CronJobs, Secrets and ConfigMaps,
 // are ignored.
 //
@@ -164,6 +168,11 @@ type workload struct {
 	Metadata objectMeta `json:"metadata"`
 	Spec     struct {
 		Replicas *int64 `json:"replicas"`
+		Template struct {
+			Metadata struct {
+				Labels map[string]string `json:"labels"`
+			} `json:"metadata"`
+		} `json:"template"`
 	} `json:"spec"`
 	Status struct {
 		DesiredNumberScheduled *int64 `json:"desiredNumberScheduled"`
@@ -284,6 +293,65 @@ type ingressBackend struct {
 	} `json:"service"`
 }
 
+type networkPolicy struct {
+	Metadata objectMeta `json:"metadata"`
+	Spec     struct {
+		PodSelector labelSelector     `json:"podSelector"`
+		PolicyTypes []string          `json:"policyTypes"`
+		Egress      []json.RawMessage `json:"egress"`
+	} `json:"spec"`
+}
+
+// restricts reports whether the policy restricts incoming and outgoing
+// traffic. Without policyTypes, which the API server fills in, a policy
+// restricts incoming traffic, and outgoing traffic when it has egress
+// rules.
+func (np networkPolicy) restricts() (in, out bool) {
+	if len(np.Spec.PolicyTypes) == 0 {
+		return true, len(np.Spec.Egress) > 0
+	}
+	return slices.Contains(np.Spec.PolicyTypes, "Ingress"), slices.Contains(np.Spec.PolicyTypes, "Egress")
+}
+
+type labelSelector struct {
+	MatchLabels      map[string]string `json:"matchLabels"`
+	MatchExpressions []struct {
+		Key      string   `json:"key"`
+		Operator string   `json:"operator"`
+		Values   []string `json:"values"`
+	} `json:"matchExpressions"`
+}
+
+// matches reports whether labels satisfy the selector, as Kubernetes reads
+// it: every matchLabels entry and every expression must hold, and an empty
+// selector selects everything. An expression with an unknown operator
+// matches nothing.
+func (sel labelSelector) matches(labels map[string]string) bool {
+	for k, v := range sel.MatchLabels {
+		if got, ok := labels[k]; !ok || got != v {
+			return false
+		}
+	}
+	for _, e := range sel.MatchExpressions {
+		v, ok := labels[e.Key]
+		var holds bool
+		switch e.Operator {
+		case "In":
+			holds = ok && slices.Contains(e.Values, v)
+		case "NotIn":
+			holds = !ok || !slices.Contains(e.Values, v)
+		case "Exists":
+			holds = ok
+		case "DoesNotExist":
+			holds = !ok
+		}
+		if !holds {
+			return false
+		}
+	}
+	return true
+}
+
 type workloadKey struct {
 	namespace, kind, name string
 }
@@ -304,6 +372,7 @@ type cluster struct {
 	services    []service
 	slices      []endpointSlice
 	ingresses   []ingress
+	policies    []networkPolicy
 }
 
 func parse(input []byte) (*cluster, error) {
@@ -360,6 +429,8 @@ func parse(input []byte) (*cluster, error) {
 			c.slices, err = decodeInto(raw, c.slices)
 		case kindIngress:
 			c.ingresses, err = decodeInto(raw, c.ingresses)
+		case kindNetworkPolicy:
+			c.policies, err = decodeInto(raw, c.policies)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%w: %s %q: %w", ErrInvalid, head.Kind, head.Metadata.Name, err)
@@ -506,6 +577,7 @@ func (b *builder) build(c *cluster) {
 		if ips := podIPs(pods[k]); ips != "" {
 			attrs = append(attrs, b.value("pod-ips", ips))
 		}
+		attrs = append(attrs, b.policies(c.policies, k, c.labelsOf(k, pods[k]))...)
 		b.add(importer.NodeEntry{
 			Node:  graph.Node{ID: k.id(), Type: "k8s-workload", Layer: graph.Overlay},
 			Attrs: attrs,
@@ -615,6 +687,40 @@ func (b *builder) build(c *cluster) {
 			}
 		}
 	}
+}
+
+// labelsOf returns the labels of the workload's pods: those of its pod
+// template, so that they do not depend on which pods run, or else those
+// of its first pod.
+func (c *cluster) labelsOf(k workloadKey, pods []pod) map[string]string {
+	if w := c.workloads[k]; w != nil && w.Spec.Template.Metadata.Labels != nil {
+		return w.Spec.Template.Metadata.Labels
+	}
+	if len(pods) > 0 {
+		return pods[0].Metadata.Labels
+	}
+	return nil
+}
+
+func (b *builder) policies(policies []networkPolicy, k workloadKey, labels map[string]string) []graph.AttrValue {
+	var names []string
+	var in, out bool
+	for _, np := range policies {
+		if np.Metadata.Namespace != k.namespace || !np.Spec.PodSelector.matches(labels) {
+			continue
+		}
+		names = append(names, np.Metadata.Name)
+		i, o := np.restricts()
+		in, out = in || i, out || o
+	}
+	attrs := []graph.AttrValue{
+		b.value("ingress-restricted", strconv.FormatBool(in)),
+		b.value("egress-restricted", strconv.FormatBool(out)),
+	}
+	if v := sortedList(names); v != "" {
+		attrs = append(attrs, b.value("network-policies", v))
+	}
+	return attrs
 }
 
 func (b *builder) k8sNode(name string) graph.Node {
