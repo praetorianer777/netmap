@@ -869,7 +869,7 @@
             }
           },
           "409": {
-            "description": "Several importers recognise the input equally well; name one with format.",
+            "description": "Several importers recognise the input equally well, so netmap picks none by itself. The code is importer_needed and candidates names the tied importers: let the user choose one and post the input again with it as format.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1356,6 +1356,13 @@
             "type": "string",
             "description": "What went wrong, for a person to read."
           },
+          "code": {
+            "type": "string",
+            "enum": [
+              "importer_needed"
+            ],
+            "description": "Names the error for a program to act on."
+          },
           "candidates": {
             "type": "array",
             "items": {
@@ -1366,6 +1373,7 @@
         },
         "required": [
           "error",
+          "code",
           "candidates"
         ]
       },
