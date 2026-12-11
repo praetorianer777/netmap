@@ -14,11 +14,16 @@ const (
 	attrSet
 	locationAdded
 	nodePlaced
+	nodeRemoved
+	linkRemoved
+	rideRemoved
+	attrRemoved
 )
 
 // change is one accepted modification of the graph. Only the fields of its
 // kind are set: node or link with their initial attrs, upper and lower, id,
-// key and value, location, or id and place.
+// key and value, location, or id and place. A removal sets only what names
+// its subject: id for a node or link, upper and lower, or id and key.
 type change struct {
 	kind         changeKind
 	at           time.Time
@@ -55,6 +60,17 @@ func (g *Graph) commit(c change) {
 		g.locations[c.location.ID] = c.location
 	case nodePlaced:
 		g.place(c.id, c.place)
+	case nodeRemoved:
+		delete(g.nodes, c.id)
+		g.dropElement(c.id)
+	case linkRemoved:
+		delete(g.links, c.id)
+		g.dropElement(c.id)
+	case rideRemoved:
+		removeEdge(g.over, c.upper, c.lower)
+		removeEdge(g.under, c.lower, c.upper)
+	case attrRemoved:
+		delete(g.attrs[c.id], c.key)
 	}
 	g.history = append(g.history, c)
 }

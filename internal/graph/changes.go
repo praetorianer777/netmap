@@ -13,8 +13,6 @@ type ChangeKind string
 const (
 	Added   ChangeKind = "added"
 	Changed ChangeKind = "changed"
-	// Removed is part of the vocabulary for consumers of Changes; the graph
-	// cannot remove anything yet, so Changes does not report it.
 	Removed ChangeKind = "removed"
 )
 
@@ -54,7 +52,7 @@ type Change struct {
 	State State
 	// Old and New are the value before and after the change for a value,
 	// and the location before and after for a placement. Old is empty for
-	// Added.
+	// Added and New for Removed.
 	Old, New string
 }
 
@@ -63,7 +61,10 @@ type Change struct {
 // with initial values is listed first, followed by one added value for
 // each initial value, ordered by attribute name and then state. A value
 // set several times in the interval is listed each time, not as one net
-// change. The result is ordered by time and, within the same time, by the
+// change. A removed node or link is listed first, followed by one removed
+// value for each value it held, ordered like added ones, and for a node by
+// its removed placement. Removals record no source, so Source is empty for
+// them. The result is ordered by time and, within the same time, by the
 // order the changes were made. It is empty when from is not before to.
 func (g *Graph) Changes(from, to time.Time) []Change {
 	var out []Change
@@ -116,6 +117,31 @@ func (g *Graph) Changes(from, to time.Time) []Change {
 				}
 				out = append(out, ch)
 			}
+		case nodeRemoved, linkRemoved:
+			subject := SubjectNode
+			if c.kind == linkRemoved {
+				subject = SubjectLink
+			}
+			if in {
+				out = append(out, Change{Kind: Removed, Subject: subject, At: c.at, ID: c.id})
+				out = append(out, removedValues(c.id, c.at, values[c.id])...)
+				if loc, ok := placed[c.id]; ok {
+					out = append(out, Change{Kind: Removed, Subject: SubjectPlacement, At: c.at, ID: c.id, Old: string(loc)})
+				}
+			}
+			delete(values, c.id)
+			delete(placed, c.id)
+		case rideRemoved:
+			if in {
+				out = append(out, Change{Kind: Removed, Subject: SubjectRidesOver, At: c.at, ID: c.upper, Lower: c.lower})
+			}
+		case attrRemoved:
+			old := values[c.id][c.key]
+			delete(values[c.id], c.key)
+			if in {
+				out = append(out, Change{Kind: Removed, Subject: SubjectValue, At: c.at, ID: c.id,
+					Name: c.key.name, State: c.key.state, Old: old.Value})
+			}
 		}
 	}
 	slices.SortStableFunc(out, func(a, b Change) int { return a.At.Compare(b.At) })
@@ -139,8 +165,22 @@ func initialValues(id ID, at time.Time, attrs map[attrKey]Value) []Change {
 		out = append(out, Change{Kind: Added, Subject: SubjectValue, At: at, Source: v.Source, ID: id,
 			Name: k.name, State: k.state, New: v.Value})
 	}
+	sortValueChanges(out)
+	return out
+}
+
+func removedValues(id ID, at time.Time, attrs map[attrKey]Value) []Change {
+	out := make([]Change, 0, len(attrs))
+	for k, v := range attrs {
+		out = append(out, Change{Kind: Removed, Subject: SubjectValue, At: at, ID: id,
+			Name: k.name, State: k.state, Old: v.Value})
+	}
+	sortValueChanges(out)
+	return out
+}
+
+func sortValueChanges(out []Change) {
 	slices.SortFunc(out, func(a, b Change) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), stateRank(a.State)-stateRank(b.State))
 	})
-	return out
 }
