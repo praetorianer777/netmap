@@ -54,7 +54,7 @@ func TestTypeFromDefinitionFile(t *testing.T) {
 		Kind:  Node,
 		Layer: graph.Overlay,
 		Attributes: []Attribute{
-			{Name: "serial", Description: "Serial number of the appliance", Type: String},
+			{Name: "serial", Description: "Serial number of the appliance", Type: String, Required: true},
 			{Name: "hostname", Description: "Host name configured on the appliance", Type: String},
 			{Name: "site", Description: "Site the appliance serves", Type: String},
 		},
@@ -65,7 +65,7 @@ func TestTypeFromDefinitionFile(t *testing.T) {
 		Kind:  Link,
 		Layer: graph.Overlay,
 		Attributes: []Attribute{
-			{Name: "tunnel-id", Description: "Tunnel identifier assigned by the controller", Type: String},
+			{Name: "tunnel-id", Description: "Tunnel identifier assigned by the controller", Type: String, Required: true},
 			{Name: "transport", Description: "Underlay transport, such as mpls or internet", Type: String},
 		},
 		Identity: [][]string{{"tunnel-id"}},
