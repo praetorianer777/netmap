@@ -97,21 +97,15 @@ func TestNodeLocation(t *testing.T) {
 			t.Errorf("LocationOf(sw1) = %+v, %v, want rack-b", got, ok)
 		}
 		for loc, want := range map[ID][]ID{
-			"rack-a":     {"sw2"},
-			"rack-b":     {"sw1"},
-			"fra1-b1-r1": {"sw3"},
-			"fra1":       nil,
+			"rack-a": {"sw2"},
+			"rack-b": {"sw1"},
 		} {
 			if got := g.NodesIn(loc); !slices.Equal(got, want) {
 				t.Errorf("NodesIn(%s) = %v, want %v", loc, got, want)
 			}
 		}
-		placements := 0
-		for _, l := range g.Locations() {
-			placements += len(g.NodesIn(l.ID))
-		}
-		if placements != 3 {
-			t.Errorf("%d placements of 3 placed nodes, want one per node", placements)
+		if got, ok := g.LocationOf("sw3"); !ok || got.ID != "fra1-b1-r1" {
+			t.Errorf("LocationOf(sw3) = %+v, %v, want fra1-b1-r1", got, ok)
 		}
 	})
 

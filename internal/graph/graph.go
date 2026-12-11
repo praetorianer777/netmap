@@ -28,6 +28,9 @@ var (
 	// ErrUndefinedType reports a node whose type is not a defined node type,
 	// or a link whose type is not a defined link type.
 	ErrUndefinedType = errors.New("undefined type")
+	// ErrLayerMismatch reports a node or link whose layer is not the layer
+	// its type defines.
+	ErrLayerMismatch = errors.New("layer differs from the type's layer")
 	// ErrUndeclaredAttribute reports an attribute that the type of its node
 	// or link does not declare.
 	ErrUndeclaredAttribute = errors.New("undeclared attribute")
@@ -50,6 +53,10 @@ type Types interface {
 	HasNodeType(name string) bool
 	// HasLinkType reports whether name is a defined link type.
 	HasLinkType(name string) bool
+	// TypeLayer returns the layer that the node or link type typeName
+	// defines. ok is false when the type defines no layer, and then
+	// elements of the type may be on any layer.
+	TypeLayer(typeName string) (layer Layer, ok bool)
 	// AttrCheck reports whether the node or link type typeName declares
 	// the attribute attr. If it does, check returns nil for a value that
 	// matches the declared value type and an error describing the mismatch
@@ -140,7 +147,8 @@ func New(types Types) *Graph {
 // who added n; an empty one is stored as UnknownSource. It stores nothing
 // and returns ErrEmptyID or ErrDuplicateID when n's identifier is empty or
 // taken, ErrInvalidLayer when n has no layer or an unknown one,
-// ErrUndefinedType when n's type is not a defined node type, an error of
+// ErrUndefinedType when n's type is not a defined node type,
+// ErrLayerMismatch when n's layer is not the layer its type defines, an error of
 // SetAttr when a value in attrs is not acceptable, ErrDuplicateValue when
 // attrs names one attribute twice in the same state, or ErrMissingRequired
 // when attrs holds neither an intended nor an observed value that is not
@@ -154,6 +162,9 @@ func (g *Graph) AddNode(n Node, attrs ...AttrValue) error {
 	}
 	if !g.types.HasNodeType(n.Type) {
 		return fmt.Errorf("node %q: %w: no node type %q", n.ID, ErrUndefinedType, n.Type)
+	}
+	if err := g.checkTypeLayer("node", n.ID, n.Type, n.Layer); err != nil {
+		return err
 	}
 	at := g.changeTime()
 	initial, err := g.initialAttrs(n.ID, n.Type, attrs, at)
@@ -170,7 +181,8 @@ func (g *Graph) AddNode(n Node, attrs ...AttrValue) error {
 // who added l as for AddNode. It stores nothing and returns ErrEmptyID or
 // ErrDuplicateID when l's identifier is empty or taken, ErrInvalidLayer
 // when l has no layer or an unknown one, ErrUndefinedType when l's type is
-// not a defined link type, ErrUnknownNode when A or B is not a node in the
+// not a defined link type, ErrLayerMismatch when l's layer is not the
+// layer its type defines, ErrUnknownNode when A or B is not a node in the
 // graph, or the errors AddNode returns for attrs.
 func (g *Graph) AddLink(l Link, attrs ...AttrValue) error {
 	if err := g.checkNewID("link", l.ID); err != nil {
@@ -181,6 +193,9 @@ func (g *Graph) AddLink(l Link, attrs ...AttrValue) error {
 	}
 	if !g.types.HasLinkType(l.Type) {
 		return fmt.Errorf("link %q: %w: no link type %q", l.ID, ErrUndefinedType, l.Type)
+	}
+	if err := g.checkTypeLayer("link", l.ID, l.Type, l.Layer); err != nil {
+		return err
 	}
 	for _, end := range []ID{l.A, l.B} {
 		if _, ok := g.nodes[end]; !ok {
@@ -202,6 +217,13 @@ func sourceOr(source string) string {
 		return UnknownSource
 	}
 	return source
+}
+
+func (g *Graph) checkTypeLayer(kind string, id ID, typeName string, layer Layer) error {
+	if want, ok := g.types.TypeLayer(typeName); ok && want != layer {
+		return fmt.Errorf("%s %q: %w: on %s, type %q is on %s", kind, id, ErrLayerMismatch, layer, typeName, want)
+	}
+	return nil
 }
 
 func (g *Graph) checkNewID(kind string, id ID) error {
