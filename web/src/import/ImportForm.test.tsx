@@ -351,3 +351,33 @@ test("says so when an import would change nothing", async () => {
 		await screen.findByText("This import changes nothing in the map."),
 	).toBeInTheDocument();
 });
+
+test("sends the network the user names, and none when left blank", async (ctx) => {
+	verifies(ctx, "NETMAP-R137");
+	const server = fakeServer();
+	render(<ImportForm />);
+
+	fireEvent.change(screen.getByLabelText("Paste an input"), {
+		target: { value: netplan },
+	});
+	fireEvent.change(screen.getByLabelText("Network (optional)"), {
+		target: { value: " site-a " },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+	fireEvent.change(await screen.findByLabelText("Host name"), {
+		target: { value: "web01" },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+	await screen.findByRole("region", { name: "Import preview" });
+	expect(server.posts[1]?.get("network")).toBe("site-a");
+
+	fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+	await screen.findByRole("form", { name: "Import" });
+	expect(screen.getByLabelText("Network (optional)")).toHaveValue("");
+	fireEvent.change(screen.getByLabelText("Paste an input"), {
+		target: { value: netplan },
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Import" }));
+	await waitFor(() => expect(server.posts).toHaveLength(3));
+	expect(server.posts[2]?.get("network")).toBeNull();
+});

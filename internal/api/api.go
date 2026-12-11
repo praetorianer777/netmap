@@ -383,6 +383,10 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 	if h := strings.TrimSpace(in.host); h != "" {
 		host = h
 	}
+	network := strings.TrimSpace(r.URL.Query().Get("network"))
+	if n := strings.TrimSpace(in.network); n != "" {
+		network = n
+	}
 	if source == "" {
 		source = in.fileName
 	}
@@ -402,6 +406,7 @@ func (s *Server) postImport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	frag.SetNetwork(network)
 	// Staging only reads the graph, so readers may run alongside it;
 	// Pending serialises its own calls.
 	s.mu.RLock()
@@ -442,9 +447,9 @@ func hostErrorCode(err error) (string, bool) {
 // importRequest is what a POST to /imports carries besides its query.
 type importRequest struct {
 	input []byte
-	// format, source and host are the form fields of that name, empty when
-	// the body is no form or the form leaves them out.
-	format, source, host string
+	// format, source, host and network are the form fields of that name,
+	// empty when the body is no form or the form leaves them out.
+	format, source, host, network string
 	// fileName is the name of the uploaded file, empty unless the input
 	// came as a multipart file part.
 	fileName string
@@ -495,7 +500,7 @@ func readURLEncoded(body io.Reader) (importRequest, error) {
 	if form.Has("file") || !form.Has("text") {
 		return importRequest{}, errFileAndText
 	}
-	return importRequest{input: []byte(form.Get("text")), format: form.Get("format"), source: form.Get("source"), host: form.Get("host")}, nil
+	return importRequest{input: []byte(form.Get("text")), format: form.Get("format"), source: form.Get("source"), host: form.Get("host"), network: form.Get("network")}, nil
 }
 
 // readMultipart streams the parts of body one after the other, so that no
@@ -517,7 +522,7 @@ func readMultipart(body io.Reader, boundary string) (importRequest, error) {
 		}
 		name := p.FormName()
 		switch name {
-		case "file", "text", "format", "source", "host":
+		case "file", "text", "format", "source", "host", "network":
 		default:
 			continue
 		}
@@ -541,6 +546,8 @@ func readMultipart(body io.Reader, boundary string) (importRequest, error) {
 			in.source = string(v)
 		case "host":
 			in.host = string(v)
+		case "network":
+			in.network = string(v)
 		}
 	}
 	if !seenInput {

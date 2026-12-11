@@ -19,7 +19,8 @@ interface Props {
  * lists every change its preview holds and lets the user confirm or discard
  * it; the graph changes only on Confirm. When the API answers that the input
  * does not name its host, the form asks for the host's name and posts the
- * input again with it.
+ * input again with it. An optional network field names the isolated
+ * network, such as a site or customer, that the input's addresses belong to.
  */
 export function ImportForm({ onConfirmed }: Props) {
 	const ids = useId();
@@ -27,6 +28,7 @@ export function ImportForm({ onConfirmed }: Props) {
 	const [file, setFile] = useState<File>();
 	const [askHost, setAskHost] = useState(false);
 	const [host, setHost] = useState("");
+	const [network, setNetwork] = useState("");
 	const [staged, setStaged] = useState<StagedImport>();
 	const [error, setError] = useState<string>();
 	const [busy, setBusy] = useState(false);
@@ -38,6 +40,7 @@ export function ImportForm({ onConfirmed }: Props) {
 		setFile(undefined);
 		setAskHost(false);
 		setHost("");
+		setNetwork("");
 		setStaged(undefined);
 		if (fileRef.current) {
 			fileRef.current.value = "";
@@ -63,7 +66,7 @@ export function ImportForm({ onConfirmed }: Props) {
 		setBusy(true);
 		setError(undefined);
 		try {
-			setStaged(await stageImport(input, askHost ? host : undefined));
+			setStaged(await stageImport(input, askHost ? host : undefined, network));
 		} catch (err) {
 			if (err instanceof ApiError && err.code === "host_needed") {
 				setAskHost(true);
@@ -164,6 +167,14 @@ export function ImportForm({ onConfirmed }: Props) {
 				ref={fileRef}
 				type="file"
 				onChange={(e) => setFile(e.target.files?.[0])}
+			/>
+			<label htmlFor={`${ids}-network`}>Network (optional)</label>
+			<input
+				id={`${ids}-network`}
+				value={network}
+				onChange={(e) => setNetwork(e.target.value)}
+				placeholder="default"
+				className="rounded border border-slate-300 p-1"
 			/>
 			{askHost && (
 				<>
