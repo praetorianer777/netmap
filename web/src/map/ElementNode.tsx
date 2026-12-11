@@ -23,12 +23,12 @@ export const layerFill: Record<Layer, string> = {
 export function ElementNode({ data }: NodeProps<ElementNodeType>) {
   return (
     <div
-      className={`flex h-full w-full flex-col justify-center rounded-md border-2 bg-white px-3 shadow-sm ${layerColour[data.layer]}`}
+      className={`flex h-full w-full flex-col justify-center rounded-md border-2 bg-white px-3 shadow-sm ${layerColour[data.layer]} ${data.muted ? 'border-dashed opacity-50' : ''}`}
     >
       <Handle type="target" position={Position.Top} />
       <div className="truncate text-sm font-medium text-slate-900">{data.label}</div>
       <div className="truncate text-xs text-slate-500">
-        {data.type} · {data.layer}
+        {data.detail ?? `${data.type} · ${data.layer}`}
       </div>
       <Handle type="source" position={Position.Bottom} />
     </div>

@@ -6,7 +6,7 @@ import {
 	waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Graph, GraphNode } from "../api";
+import type { Graph, GraphNode, Location } from "../api";
 import { verifies } from "../test/req";
 import type { Positions } from "./positions";
 import { TopologyMap } from "./TopologyMap";
@@ -138,4 +138,32 @@ test("node positions survive reload and import", async (ctx) => {
 	expect(Number.isFinite(c.x) && Number.isFinite(c.y)).toBe(true);
 	expect(c).not.toEqual(moved);
 	expect(server.puts).toHaveLength(1);
+});
+
+test("a collapsed site's node is not stored when dragged", async () => {
+	const located = (id: string): GraphNode => ({ ...node(id), location: "fra1" });
+	const server = fakeServer({
+		nodes: [node("a"), located("s1"), located("s2")],
+		links: [],
+	});
+	const locations: Location[] = [{ id: "fra1", level: "site" }];
+	const map = (collapsed: ReadonlySet<string>) => (
+		<div style={{ width: 800, height: 600 }}>
+			<TopologyMap locations={locations} collapsedSites={collapsed} />
+		</div>
+	);
+	const { container, rerender } = render(map(new Set()));
+	await screen.findByText("a");
+	rerender(map(new Set(["fra1"])));
+	const site = await waitFor(() => {
+		const el = container.querySelector<HTMLElement>(
+			'.react-flow__node[data-id="site:fra1"]',
+		);
+		expect(el).not.toBeNull();
+		return el!;
+	});
+	const before = position(site);
+	await act(async () => drag(site, 60, 40));
+	await waitFor(() => expect(position(site)).not.toEqual(before));
+	expect(server.puts).toEqual([]);
 });
