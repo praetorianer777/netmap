@@ -21,6 +21,12 @@
 // over every k8s-node one of its pods runs on. A k8s-node carries its
 // internal and external addresses and its pod CIDRs.
 //
+// A k8s-service carries its type, cluster IPs, external addresses and
+// ports, and rides over each workload that one of its EndpointSlices
+// names a pod of, by the endpoint's target or else its address. A
+// k8s-ingress carries its hosts and paths, each path prefixed by its
+// rule's host, and rides over each Service of its namespace it routes to.
+//
 // Other kinds in the list, such as Jobs, CronJobs, Secrets and ConfigMaps,
 // are ignored.
 //
@@ -210,10 +216,72 @@ func (w *workload) replicas(kind string) (int64, bool) {
 
 type service struct {
 	Metadata objectMeta `json:"metadata"`
+	Spec     struct {
+		Type         string        `json:"type"`
+		ClusterIP    string        `json:"clusterIP"`
+		ClusterIPs   []string      `json:"clusterIPs"`
+		ExternalIPs  []string      `json:"externalIPs"`
+		ExternalName string        `json:"externalName"`
+		Ports        []servicePort `json:"ports"`
+	} `json:"spec"`
+	Status struct {
+		LoadBalancer struct {
+			Ingress []struct {
+				IP       string `json:"ip"`
+				Hostname string `json:"hostname"`
+			} `json:"ingress"`
+		} `json:"loadBalancer"`
+	} `json:"status"`
+}
+
+type servicePort struct {
+	Port     int64  `json:"port"`
+	NodePort int64  `json:"nodePort"`
+	Protocol string `json:"protocol"`
+}
+
+// String spells the port as kubectl get services does, such as 80/TCP or
+// 443:30443/TCP with a node port.
+func (p servicePort) String() string {
+	proto := cmp.Or(p.Protocol, "TCP")
+	if p.NodePort != 0 {
+		return fmt.Sprintf("%d:%d/%s", p.Port, p.NodePort, proto)
+	}
+	return fmt.Sprintf("%d/%s", p.Port, proto)
+}
+
+type endpointSlice struct {
+	Metadata  objectMeta `json:"metadata"`
+	Endpoints []struct {
+		Addresses []string `json:"addresses"`
+		TargetRef *struct {
+			Kind      string `json:"kind"`
+			Name      string `json:"name"`
+			Namespace string `json:"namespace"`
+		} `json:"targetRef"`
+	} `json:"endpoints"`
 }
 
 type ingress struct {
 	Metadata objectMeta `json:"metadata"`
+	Spec     struct {
+		DefaultBackend *ingressBackend `json:"defaultBackend"`
+		Rules          []struct {
+			Host string `json:"host"`
+			HTTP *struct {
+				Paths []struct {
+					Path    string         `json:"path"`
+					Backend ingressBackend `json:"backend"`
+				} `json:"paths"`
+			} `json:"http"`
+		} `json:"rules"`
+	} `json:"spec"`
+}
+
+type ingressBackend struct {
+	Service *struct {
+		Name string `json:"name"`
+	} `json:"service"`
 }
 
 type workloadKey struct {
@@ -234,6 +302,7 @@ type cluster struct {
 	replicaSets map[[2]string]workload
 	pods        []pod
 	services    []service
+	slices      []endpointSlice
 	ingresses   []ingress
 }
 
@@ -287,6 +356,8 @@ func parse(input []byte) (*cluster, error) {
 			c.pods, err = decodeInto(raw, c.pods)
 		case kindService:
 			c.services, err = decodeInto(raw, c.services)
+		case kindEndpointSlice:
+			c.slices, err = decodeInto(raw, c.slices)
 		case kindIngress:
 			c.ingresses, err = decodeInto(raw, c.ingresses)
 		}
@@ -406,12 +477,18 @@ func (b *builder) build(c *cluster) {
 	for k := range c.workloads {
 		pods[k] = nil
 	}
+	podWorkload := map[[2]string]workloadKey{}
+	ipWorkload := map[[2]string]workloadKey{}
 	for _, p := range c.pods {
 		if p.Status.Phase == "Succeeded" || p.Status.Phase == "Failed" {
 			continue
 		}
 		if k, ok := c.workloadOf(p); ok {
 			pods[k] = append(pods[k], p)
+			podWorkload[[2]string{p.Metadata.Namespace, p.Metadata.Name}] = k
+			for _, ip := range p.ips() {
+				ipWorkload[[2]string{p.Metadata.Namespace, ip}] = k
+			}
 		}
 	}
 	for _, k := range slices.SortedFunc(maps.Keys(pods), compareKeys) {
@@ -446,11 +523,97 @@ func (b *builder) build(c *cluster) {
 		}
 	}
 
-	for _, s := range sortByName(c.services, func(s service) objectMeta { return s.Metadata }) {
-		b.namespaced("k8s-service", s.Metadata)
+	serves := map[[2]string]map[workloadKey]bool{}
+	for _, sl := range c.slices {
+		svc := [2]string{sl.Metadata.Namespace, sl.Metadata.Labels["kubernetes.io/service-name"]}
+		if svc[1] == "" {
+			continue
+		}
+		for _, ep := range sl.Endpoints {
+			k, ok := workloadKey{}, false
+			if r := ep.TargetRef; r != nil && r.Kind == KindPod {
+				k, ok = podWorkload[[2]string{cmp.Or(r.Namespace, svc[0]), r.Name}]
+			}
+			for _, addr := range ep.Addresses {
+				if ok {
+					break
+				}
+				k, ok = ipWorkload[[2]string{svc[0], addr}]
+			}
+			if !ok {
+				continue
+			}
+			if serves[svc] == nil {
+				serves[svc] = map[workloadKey]bool{}
+			}
+			serves[svc][k] = true
+		}
 	}
+	services := map[[2]string]graph.ID{}
+	for _, s := range sortByName(c.services, func(s service) objectMeta { return s.Metadata }) {
+		attrs := []graph.AttrValue{b.value("service-type", cmp.Or(s.Spec.Type, "ClusterIP"))}
+		cips := s.Spec.ClusterIPs
+		if len(cips) == 0 && s.Spec.ClusterIP != "" {
+			cips = []string{s.Spec.ClusterIP}
+		}
+		cips = slices.DeleteFunc(slices.Clone(cips), func(ip string) bool { return ip == "None" })
+		if v := sortedList(cips); v != "" {
+			attrs = append(attrs, b.value("cluster-ips", v))
+		}
+		external := slices.Clone(s.Spec.ExternalIPs)
+		for _, lb := range s.Status.LoadBalancer.Ingress {
+			external = append(external, lb.IP, lb.Hostname)
+		}
+		external = append(external, s.Spec.ExternalName)
+		if v := sortedList(external); v != "" {
+			attrs = append(attrs, b.value("external-addresses", v))
+		}
+		var ports []string
+		for _, p := range s.Spec.Ports {
+			ports = append(ports, p.String())
+		}
+		if len(ports) > 0 {
+			attrs = append(attrs, b.value("ports", strings.Join(ports, listSep)))
+		}
+		key := [2]string{s.Metadata.Namespace, s.Metadata.Name}
+		id := b.namespaced("k8s-service", s.Metadata, attrs)
+		services[key] = id
+		for _, k := range slices.SortedFunc(maps.Keys(serves[key]), compareKeys) {
+			b.frag.RidesOver = append(b.frag.RidesOver, importer.RidesOver{Upper: id, Lower: k.id()})
+		}
+	}
+
 	for _, in := range sortByName(c.ingresses, func(in ingress) objectMeta { return in.Metadata }) {
-		b.namespaced("k8s-ingress", in.Metadata)
+		var hosts, paths []string
+		backends := map[string]bool{}
+		if d := in.Spec.DefaultBackend; d != nil && d.Service != nil {
+			backends[d.Service.Name] = true
+		}
+		for _, r := range in.Spec.Rules {
+			hosts = append(hosts, r.Host)
+			if r.HTTP == nil {
+				continue
+			}
+			for _, p := range r.HTTP.Paths {
+				paths = append(paths, r.Host+cmp.Or(p.Path, "/"))
+				if p.Backend.Service != nil {
+					backends[p.Backend.Service.Name] = true
+				}
+			}
+		}
+		var attrs []graph.AttrValue
+		if v := sortedList(hosts); v != "" {
+			attrs = append(attrs, b.value("hosts", v))
+		}
+		if v := sortedList(paths); v != "" {
+			attrs = append(attrs, b.value("paths", v))
+		}
+		id := b.namespaced("k8s-ingress", in.Metadata, attrs)
+		for _, name := range slices.Sorted(maps.Keys(backends)) {
+			if lower, ok := services[[2]string{in.Metadata.Namespace, name}]; ok {
+				b.frag.RidesOver = append(b.frag.RidesOver, importer.RidesOver{Upper: id, Lower: lower})
+			}
+		}
 	}
 }
 
@@ -510,15 +673,17 @@ func sortedList(values []string) string {
 // listSep separates the entries of an attribute that holds a list.
 const listSep = ", "
 
-func (b *builder) namespaced(typ string, m objectMeta) {
+func (b *builder) namespaced(typ string, m objectMeta, attrs []graph.AttrValue) graph.ID {
+	id := graph.ID(typ + ":" + m.Namespace + "/" + m.Name)
 	b.add(importer.NodeEntry{
-		Node: graph.Node{ID: graph.ID(typ + ":" + m.Namespace + "/" + m.Name), Type: typ, Layer: graph.Overlay},
-		Attrs: []graph.AttrValue{
+		Node: graph.Node{ID: id, Type: typ, Layer: graph.Overlay},
+		Attrs: append([]graph.AttrValue{
 			b.value("cluster", b.cluster),
 			b.value("namespace", m.Namespace),
 			b.value("name", m.Name),
-		},
+		}, attrs...),
 	})
+	return id
 }
 
 func sortByName[T any](list []T, meta func(T) objectMeta) []T {
