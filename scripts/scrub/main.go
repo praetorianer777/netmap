@@ -185,7 +185,7 @@ func (m *Mapper) nameFiles(files []*input) error {
 			ext := filepath.Ext(parts[0])
 			stem := strings.TrimSuffix(parts[0], ext)
 			if f.sys != "" {
-				stem = m.MapHost(f.sys)
+				stem = m.ShortHost(f.sys)
 			} else {
 				stem = m.fake("device", stem, format("device-%02d"))
 			}
@@ -193,16 +193,16 @@ func (m *Mapper) nameFiles(files []*input) error {
 		} else {
 			if names := dirNames[parts[0]]; len(names) == 1 {
 				for s := range names {
-					parts[0] = m.MapHost(s)
+					parts[0] = m.ShortHost(s)
 				}
 			} else if a, err := netip.ParseAddr(parts[0]); err == nil {
 				if h := m.addrHost[a]; h != "" {
-					parts[0] = m.MapHost(h)
+					parts[0] = m.ShortHost(h)
 				} else {
 					parts[0] = m.fake("device", parts[0], format("device-%02d"))
 				}
 			} else {
-				parts[0] = m.MapHost(parts[0])
+				parts[0] = m.ShortHost(parts[0])
 			}
 			for i := 1; i < len(parts); i++ {
 				parts[i] = m.scrubText(parts[i], false)
