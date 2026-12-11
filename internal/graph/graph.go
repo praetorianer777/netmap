@@ -55,6 +55,11 @@ type Types interface {
 	// otherwise. Node and link types share one namespace, so typeName alone
 	// names the type.
 	AttrCheck(typeName, attr string) (check func(value string) error, ok bool)
+	// AttrEqual reports whether the node or link type typeName declares
+	// the attribute attr. If it does, equal reports whether two values
+	// denote the same value of the declared value type, even when they are
+	// written differently.
+	AttrEqual(typeName, attr string) (equal func(a, b string) bool, ok bool)
 	// Required returns the attributes that the node or link type typeName
 	// marks as required. It returns nothing for an undefined type.
 	Required(typeName string) []string
