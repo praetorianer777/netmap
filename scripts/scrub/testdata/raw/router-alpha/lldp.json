@@ -1,0 +1,39 @@
+{
+  "lldp": {
+    "interface": {
+      "eth0": {
+        "via": "LLDP",
+        "rid": "1",
+        "age": "0 day, 01:02:03",
+        "chassis": {
+          "switch-beta": {
+            "id": {
+              "type": "mac",
+              "value": "aa:bb:cc:00:01:00"
+            },
+            "descr": "Beta Switch OS 9.9 fake build",
+            "mgmt-ip": "192.168.77.2",
+            "capability": [
+              {
+                "type": "Bridge",
+                "enabled": true
+              }
+            ]
+          }
+        },
+        "port": {
+          "id": {
+            "type": "mac",
+            "value": "aa:bb:cc:00:01:05"
+          },
+          "descr": "Port to Fake Office Room 12",
+          "ttl": "120"
+        },
+        "vlan": {
+          "vlan-id": "77",
+          "pvid": true
+        }
+      }
+    }
+  }
+}

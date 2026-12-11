@@ -1,0 +1,37 @@
+# Fake comment: Room 12, maintained by Alice Fake
+auto lo
+iface lo inet loopback
+
+auto eno1
+iface eno1 inet manual
+	hwaddress ether aa:bb:cc:00:00:01
+
+auto bond0
+iface bond0 inet manual
+	bond-slaves eno1 eno2
+	bond-miimon 100
+	bond-mode 802.3ad
+
+#auto vmbr9
+auto vmbr0
+iface vmbr0 inet static
+	address 192.168.77.1/24
+	gateway 11.22.33.41
+	bridge-ports bond0
+	bridge-stp off
+	bridge-fd 0
+	bridge-vlan-aware yes
+	bridge-vids 2-4094
+	mtu 9000
+	dns-nameservers 192.168.77.10 11.22.33.53
+	dns-search fakecorp-alpha.invalid
+	hostname router-alpha
+	post-up ip route add 10.77.0.0/16 via 192.168.77.2
+
+iface vmbr0 inet6 static
+	address 2a00:1111:2222:3377::1/64
+
+auto vmbr0.77
+iface vmbr0.77 inet static
+	address 10.77.1.1
+	netmask 255.255.0.0
