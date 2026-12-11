@@ -42,6 +42,18 @@ func (e DeviceError) Error() string { return e.Address + ": " + e.Err.Error() }
 
 func (e DeviceError) Unwrap() error { return e.Err }
 
+// Progress is how far a running discovery has got.
+type Progress struct {
+	// Visited counts the devices the run has tried to poll, whether they
+	// answered or not.
+	Visited int
+	// Total is Visited plus the devices waiting to be polled. It grows as
+	// the run learns of neighbours.
+	Total int
+	// Errors lists the devices that could not be polled so far.
+	Errors []DeviceError
+}
+
 // Run is one configured discovery.
 type Run interface {
 	// Source names the discovery, such as "discovery:snmp-lldp". It is the
@@ -53,6 +65,11 @@ type Run interface {
 	Discover(ctx context.Context) (Result, error)
 }
 
+// Stager stages a fragment as a pending import, as *merge.Pending does.
+type Stager interface {
+	Stage(frag importer.Fragment, source string) (merge.Staged, error)
+}
+
 // Stage runs r and stages its fragment in p under r's Source, the same call
 // that stages a pasted import, so the graph changes only when the returned
 // import is confirmed through p. It returns the device errors of the run
@@ -61,7 +78,7 @@ type Run interface {
 // Stage stages nothing and returns an error when the run does not finish,
 // when its fragment is empty (ErrNothingFound, with the device errors still
 // returned), or when the merge engine refuses the fragment.
-func Stage(ctx context.Context, p *merge.Pending, r Run) (merge.Staged, []DeviceError, error) {
+func Stage(ctx context.Context, p Stager, r Run) (merge.Staged, []DeviceError, error) {
 	res, err := r.Discover(ctx)
 	if err != nil {
 		return merge.Staged{}, res.Errors, fmt.Errorf("discovery %s: %w", r.Source(), err)

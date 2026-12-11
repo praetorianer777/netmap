@@ -1,4 +1,6 @@
-package snmplldp_test
+// Package snmptest runs simulated SNMP agents with LLDP-MIB tables in the
+// test process, for tests of SNMP discovery.
+package snmptest
 
 import (
 	"errors"
@@ -14,20 +16,27 @@ import (
 	"github.com/gosnmp/gosnmp"
 )
 
-// agent is a simulated SNMP agent: it answers Get, GetNext and GetBulk over
+// Agent is a simulated SNMP agent: it answers Get, GetNext and GetBulk over
 // UDP from a fixed table of variables, as v2c with a community and as v3
 // with one USM user (SHA authentication, AES privacy) including engine
 // discovery. A silent agent reads requests and never answers, as an agent
 // behind a firewall that drops them.
-type agent struct {
+type Agent struct {
 	conn      *net.UDPConn
 	community string
 	user      string
 	authPass  string
 	privPass  string
 	engineID  string
-	requests  atomic.Int64
-	done      chan struct{}
+	// authKey and privKey are the USM keys localized to engineID. Start
+	// derives them before the agent serves: deriving a key hashes a
+	// mebibyte, and doing that inside the first request made that request
+	// outlast short client timeouts on a busy machine under -race.
+	authKey []byte
+	privKey []byte
+	// Requests counts the messages the agent received.
+	Requests atomic.Int64
+	done     chan struct{}
 
 	mu     sync.Mutex
 	silent bool
@@ -35,17 +44,19 @@ type agent struct {
 	errs   []error
 }
 
+// Credentials every agent accepts: the v2c community and the v3 user with its
+// authentication and privacy passphrases.
 const (
-	community = "lab-ro"
-	v3User    = "netmap"
-	v3Auth    = "auth-passphrase"
-	v3Priv    = "priv-passphrase"
+	Community = "lab-ro"
+	V3User    = "netmap"
+	V3Auth    = "auth-passphrase"
+	V3Priv    = "priv-passphrase"
 )
 
-// startAgents binds one agent per loopback address, all on one UDP port,
+// Start binds one agent per loopback address, all on one UDP port,
 // because an LLDP management address carries no port and discovery uses one
 // port for every device. Linux routes all of 127.0.0.0/8 to loopback.
-func startAgents(t *testing.T, addrs []string) (uint16, []*agent) {
+func Start(t *testing.T, addrs []string) (uint16, []*Agent) {
 	t.Helper()
 	for range 20 {
 		first, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP(addrs[0])})
@@ -67,18 +78,23 @@ func startAgents(t *testing.T, addrs []string) (uint16, []*agent) {
 			}
 			continue
 		}
-		agents := make([]*agent, len(conns))
+		agents := make([]*Agent, len(conns))
 		for i, c := range conns {
-			a := &agent{
+			a := &Agent{
 				conn:      c,
-				community: community,
-				user:      v3User,
-				authPass:  v3Auth,
-				privPass:  v3Priv,
+				community: Community,
+				user:      V3User,
+				authPass:  V3Auth,
+				privPass:  V3Priv,
 				engineID:  fmt.Sprintf("\x80\x00\x1f\x88\x04sim%d", i),
 				done:      make(chan struct{}),
 			}
 			agents[i] = a
+			keys := a.usmWithoutKeys()
+			if err := keys.InitSecurityKeys(); err != nil {
+				t.Fatalf("derive USM keys: %v", err)
+			}
+			a.authKey, a.privKey = keys.SecretKey, keys.PrivacyKey
 			go a.serve()
 			t.Cleanup(func() {
 				a.conn.Close()
@@ -96,26 +112,28 @@ func startAgents(t *testing.T, addrs []string) (uint16, []*agent) {
 	return 0, nil
 }
 
-func (a *agent) set(vars []gosnmp.SnmpPDU) {
+// Set replaces the variables the agent serves.
+func (a *Agent) Set(vars []gosnmp.SnmpPDU) {
 	slices.SortFunc(vars, func(x, y gosnmp.SnmpPDU) int { return compareOID(x.Name, y.Name) })
 	a.mu.Lock()
 	a.vars = vars
 	a.mu.Unlock()
 }
 
-func (a *agent) silence() {
+// Silence makes the agent drop every further request unanswered.
+func (a *Agent) Silence() {
 	a.mu.Lock()
 	a.silent = true
 	a.mu.Unlock()
 }
 
-func (a *agent) fail(err error) {
+func (a *Agent) fail(err error) {
 	a.mu.Lock()
 	a.errs = append(a.errs, err)
 	a.mu.Unlock()
 }
 
-func (a *agent) serve() {
+func (a *Agent) serve() {
 	defer close(a.done)
 	buf := make([]byte, 65535)
 	for {
@@ -123,7 +141,7 @@ func (a *agent) serve() {
 		if err != nil {
 			return
 		}
-		a.requests.Add(1)
+		a.Requests.Add(1)
 		a.mu.Lock()
 		silent := a.silent
 		a.mu.Unlock()
@@ -143,7 +161,7 @@ func (a *agent) serve() {
 	}
 }
 
-func (a *agent) handle(msg []byte) ([]byte, error) {
+func (a *Agent) handle(msg []byte) ([]byte, error) {
 	version, err := messageVersion(msg)
 	if err != nil {
 		return nil, err
@@ -166,15 +184,11 @@ func (a *agent) handle(msg []byte) ([]byte, error) {
 		}).MarshalMsg()
 	}
 
-	usm := a.usm()
-	if err := usm.InitSecurityKeys(); err != nil {
-		return nil, err
-	}
 	dec := &gosnmp.GoSNMP{
 		Version:            gosnmp.Version3,
 		SecurityModel:      gosnmp.UserSecurityModel,
 		MsgFlags:           gosnmp.AuthPriv,
-		SecurityParameters: usm,
+		SecurityParameters: a.usm(),
 	}
 	req, err := dec.SnmpDecodePacket(msg)
 	if err != nil {
@@ -207,10 +221,7 @@ func (a *agent) handle(msg []byte) ([]byte, error) {
 	reply := a.usm()
 	reply.AuthoritativeEngineBoots = 1
 	reply.AuthoritativeEngineTime = 100
-	if err := reply.InitSecurityKeys(); err != nil {
-		return nil, err
-	}
-	reply.PrivacyParameters = []byte(fmt.Sprintf("salt%04d", a.requests.Load()%10000))
+	reply.PrivacyParameters = []byte(fmt.Sprintf("salt%04d", a.Requests.Load()%10000))
 	return (&gosnmp.SnmpPacket{
 		Version:            gosnmp.Version3,
 		MsgFlags:           gosnmp.AuthPriv,
@@ -224,7 +235,13 @@ func (a *agent) handle(msg []byte) ([]byte, error) {
 	}).MarshalMsg()
 }
 
-func (a *agent) usm() *gosnmp.UsmSecurityParameters {
+func (a *Agent) usm() *gosnmp.UsmSecurityParameters {
+	u := a.usmWithoutKeys()
+	u.SecretKey, u.PrivacyKey = a.authKey, a.privKey
+	return u
+}
+
+func (a *Agent) usmWithoutKeys() *gosnmp.UsmSecurityParameters {
 	return &gosnmp.UsmSecurityParameters{
 		AuthoritativeEngineID:    a.engineID,
 		UserName:                 a.user,
@@ -251,7 +268,7 @@ func messageVersion(msg []byte) (gosnmp.SnmpVersion, error) {
 	return gosnmp.SnmpVersion(msg[i+2]), nil
 }
 
-func (a *agent) answer(req *gosnmp.SnmpPacket) []gosnmp.SnmpPDU {
+func (a *Agent) answer(req *gosnmp.SnmpPacket) []gosnmp.SnmpPDU {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var out []gosnmp.SnmpPDU
@@ -284,7 +301,7 @@ func (a *agent) answer(req *gosnmp.SnmpPacket) []gosnmp.SnmpPDU {
 	return out
 }
 
-func (a *agent) get(name string) gosnmp.SnmpPDU {
+func (a *Agent) get(name string) gosnmp.SnmpPDU {
 	for _, v := range a.vars {
 		if compareOID(v.Name, name) == 0 {
 			return v
@@ -293,7 +310,7 @@ func (a *agent) get(name string) gosnmp.SnmpPDU {
 	return gosnmp.SnmpPDU{Name: name, Type: gosnmp.NoSuchObject}
 }
 
-func (a *agent) next(name string) gosnmp.SnmpPDU {
+func (a *Agent) next(name string) gosnmp.SnmpPDU {
 	for _, v := range a.vars {
 		if compareOID(v.Name, name) > 0 {
 			return v
@@ -315,29 +332,31 @@ func compareOID(x, y string) int {
 	return len(xs) - len(ys)
 }
 
-// mib builds the variables of a simulated LLDP device.
-type mib struct {
-	vars []gosnmp.SnmpPDU
+// MIB builds the variables of a simulated LLDP device.
+type MIB struct {
+	Vars []gosnmp.SnmpPDU
 }
 
 const lldp = ".1.0.8802.1.1.2.1"
 
 // Capability octets of LldpSystemCapabilitiesMap.
 const (
-	capRouter  = 0x08
-	capBridge  = 0x20
-	capStation = 0x01
+	CapRouter  = 0x08
+	CapBridge  = 0x20
+	CapStation = 0x01
 )
 
-func (m *mib) octets(oid string, v []byte) {
-	m.vars = append(m.vars, gosnmp.SnmpPDU{Name: oid, Type: gosnmp.OctetString, Value: v})
+func (m *MIB) octets(oid string, v []byte) {
+	m.Vars = append(m.Vars, gosnmp.SnmpPDU{Name: oid, Type: gosnmp.OctetString, Value: v})
 }
 
-func (m *mib) integer(oid string, v int) {
-	m.vars = append(m.vars, gosnmp.SnmpPDU{Name: oid, Type: gosnmp.Integer, Value: v})
+func (m *MIB) integer(oid string, v int) {
+	m.Vars = append(m.Vars, gosnmp.SnmpPDU{Name: oid, Type: gosnmp.Integer, Value: v})
 }
 
-func (m *mib) local(sysName string, chassisMAC string, caps byte) {
+// Local sets the device's sysName, its chassis ID, a MAC address, and its
+// enabled capabilities.
+func (m *MIB) Local(sysName string, chassisMAC string, caps byte) {
 	mac, _ := net.ParseMAC(chassisMAC)
 	m.octets(".1.3.6.1.2.1.1.5.0", []byte(sysName))
 	m.integer(lldp+".3.1.0", 4)
@@ -346,42 +365,48 @@ func (m *mib) local(sysName string, chassisMAC string, caps byte) {
 	m.octets(lldp+".3.6.0", []byte{caps, 0})
 }
 
-func (m *mib) port(num int, ifName, desc string) {
+// Port adds local port num, named by ifName with description desc.
+func (m *MIB) Port(num int, ifName, desc string) {
 	m.integer(fmt.Sprintf("%s.3.7.1.2.%d", lldp, num), 5)
 	m.octets(fmt.Sprintf("%s.3.7.1.3.%d", lldp, num), []byte(ifName))
 	m.octets(fmt.Sprintf("%s.3.7.1.4.%d", lldp, num), []byte(desc))
 }
 
-type remote struct {
-	chassisSubtype int
-	chassis        []byte
-	portSubtype    int
-	port           []byte
-	portDesc       string
-	sysName        string
-	caps           byte
-	mgmt           string
+// Remote is one row of the LLDP neighbour table: the neighbour's chassis and
+// port IDs with their subtypes, its system name, enabled capabilities and,
+// unless empty, its IPv4 management address.
+type Remote struct {
+	ChassisSubtype int
+	Chassis        []byte
+	PortSubtype    int
+	Port           []byte
+	PortDesc       string
+	SysName        string
+	Caps           byte
+	Mgmt           string
 }
 
-func macBytes(s string) []byte {
+// MACBytes parses a MAC address into its octets.
+func MACBytes(s string) []byte {
 	mac, _ := net.ParseMAC(s)
 	return mac
 }
 
-func (m *mib) remote(timeMark, localPort, index int, r remote) {
+// Remote adds the neighbour r, seen on localPort, to the neighbour table.
+func (m *MIB) Remote(timeMark, localPort, index int, r Remote) {
 	idx := fmt.Sprintf("%d.%d.%d", timeMark, localPort, index)
 	col := func(c int) string { return fmt.Sprintf("%s.4.1.1.%d.%s", lldp, c, idx) }
-	m.integer(col(4), r.chassisSubtype)
-	m.octets(col(5), r.chassis)
-	m.integer(col(6), r.portSubtype)
-	m.octets(col(7), r.port)
-	m.octets(col(8), []byte(r.portDesc))
-	m.octets(col(9), []byte(r.sysName))
+	m.integer(col(4), r.ChassisSubtype)
+	m.octets(col(5), r.Chassis)
+	m.integer(col(6), r.PortSubtype)
+	m.octets(col(7), r.Port)
+	m.octets(col(8), []byte(r.PortDesc))
+	m.octets(col(9), []byte(r.SysName))
 	m.octets(col(10), []byte("simulated"))
-	m.octets(col(11), []byte{capBridge | capRouter | capStation, 0})
-	m.octets(col(12), []byte{r.caps, 0})
-	if r.mgmt != "" {
-		ip := net.ParseIP(r.mgmt).To4()
+	m.octets(col(11), []byte{CapBridge | CapRouter | CapStation, 0})
+	m.octets(col(12), []byte{r.Caps, 0})
+	if r.Mgmt != "" {
+		ip := net.ParseIP(r.Mgmt).To4()
 		addr := fmt.Sprintf("1.4.%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3])
 		m.integer(fmt.Sprintf("%s.4.2.1.3.%s.%s", lldp, idx, addr), 2)
 		m.integer(fmt.Sprintf("%s.4.2.1.4.%s.%s", lldp, idx, addr), localPort)

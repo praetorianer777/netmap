@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/praetorianer777/netmap/internal/discovery"
 	"github.com/praetorianer777/netmap/internal/discovery/snmplldp"
+	"github.com/praetorianer777/netmap/internal/discovery/snmplldp/snmptest"
 	"github.com/praetorianer777/netmap/internal/graph"
 	"github.com/praetorianer777/netmap/internal/importer"
 	"github.com/praetorianer777/netmap/internal/merge"
@@ -29,39 +31,39 @@ const (
 // agents; n.lab, a server without management address, hangs off a.lab;
 // e.lab, likewise without one, hangs off c.lab; d.lab hangs off b.lab and
 // its agent never answers.
-func lab(t *testing.T) (uint16, map[string]*agent) {
+func lab(t *testing.T) (uint16, map[string]*snmptest.Agent) {
 	t.Helper()
-	port, agents := startAgents(t, []string{addrA, addrB, addrC, addrD})
+	port, agents := snmptest.Start(t, []string{addrA, addrB, addrC, addrD})
 
-	var a mib
-	a.local("a.lab", "02:00:00:00:00:0a", capRouter)
-	a.port(1, "ge-0/0/1", "uplink to b")
-	a.port(2, "ge-0/0/2", "server n")
-	a.remote(0, 1, 1, remote{chassisSubtype: 4, chassis: macBytes("02:00:00:00:00:0b"), portSubtype: 5, port: []byte("Ethernet1"), sysName: "b.lab", caps: capBridge | capRouter, mgmt: addrB})
-	a.remote(0, 2, 2, remote{chassisSubtype: 7, chassis: []byte("n-chassis"), portSubtype: 3, port: macBytes("02:00:00:00:01:01"), portDesc: "eth0", sysName: "n.lab", caps: capStation})
-	agents[0].set(a.vars)
+	var a snmptest.MIB
+	a.Local("a.lab", "02:00:00:00:00:0a", snmptest.CapRouter)
+	a.Port(1, "ge-0/0/1", "uplink to b")
+	a.Port(2, "ge-0/0/2", "server n")
+	a.Remote(0, 1, 1, snmptest.Remote{ChassisSubtype: 4, Chassis: snmptest.MACBytes("02:00:00:00:00:0b"), PortSubtype: 5, Port: []byte("Ethernet1"), SysName: "b.lab", Caps: snmptest.CapBridge | snmptest.CapRouter, Mgmt: addrB})
+	a.Remote(0, 2, 2, snmptest.Remote{ChassisSubtype: 7, Chassis: []byte("n-chassis"), PortSubtype: 3, Port: snmptest.MACBytes("02:00:00:00:01:01"), PortDesc: "eth0", SysName: "n.lab", Caps: snmptest.CapStation})
+	agents[0].Set(a.Vars)
 
-	var b mib
-	b.local("b.lab", "02:00:00:00:00:0b", capBridge|capRouter)
-	b.port(1, "Ethernet1", "")
-	b.port(2, "Ethernet2", "")
-	b.port(3, "Ethernet3", "")
-	b.remote(300, 1, 1, remote{chassisSubtype: 4, chassis: macBytes("02:00:00:00:00:0a"), portSubtype: 5, port: []byte("ge-0/0/1"), sysName: "a.lab", caps: capRouter, mgmt: addrA})
-	b.remote(300, 2, 2, remote{chassisSubtype: 4, chassis: macBytes("02:00:00:00:00:0c"), portSubtype: 5, port: []byte("xe-1"), sysName: "c.lab", caps: capRouter, mgmt: addrC})
-	b.remote(300, 3, 3, remote{chassisSubtype: 4, chassis: macBytes("02:00:00:00:00:0d"), portSubtype: 5, port: []byte("eth1"), sysName: "d.lab", mgmt: addrD})
-	agents[1].set(b.vars)
+	var b snmptest.MIB
+	b.Local("b.lab", "02:00:00:00:00:0b", snmptest.CapBridge|snmptest.CapRouter)
+	b.Port(1, "Ethernet1", "")
+	b.Port(2, "Ethernet2", "")
+	b.Port(3, "Ethernet3", "")
+	b.Remote(300, 1, 1, snmptest.Remote{ChassisSubtype: 4, Chassis: snmptest.MACBytes("02:00:00:00:00:0a"), PortSubtype: 5, Port: []byte("ge-0/0/1"), SysName: "a.lab", Caps: snmptest.CapRouter, Mgmt: addrA})
+	b.Remote(300, 2, 2, snmptest.Remote{ChassisSubtype: 4, Chassis: snmptest.MACBytes("02:00:00:00:00:0c"), PortSubtype: 5, Port: []byte("xe-1"), SysName: "c.lab", Caps: snmptest.CapRouter, Mgmt: addrC})
+	b.Remote(300, 3, 3, snmptest.Remote{ChassisSubtype: 4, Chassis: snmptest.MACBytes("02:00:00:00:00:0d"), PortSubtype: 5, Port: []byte("eth1"), SysName: "d.lab", Mgmt: addrD})
+	agents[1].Set(b.Vars)
 
-	var c mib
-	c.local("c.lab", "02:00:00:00:00:0c", capRouter)
-	c.port(1, "xe-1", "")
-	c.port(2, "xe-2", "")
-	c.remote(0, 1, 1, remote{chassisSubtype: 4, chassis: macBytes("02:00:00:00:00:0b"), portSubtype: 5, port: []byte("Ethernet2"), sysName: "b.lab", caps: capBridge | capRouter, mgmt: addrB})
-	c.remote(0, 2, 4, remote{chassisSubtype: 7, chassis: []byte("e-chassis"), portSubtype: 5, port: []byte("eth0"), sysName: "e.lab", caps: capStation})
-	agents[2].set(c.vars)
+	var c snmptest.MIB
+	c.Local("c.lab", "02:00:00:00:00:0c", snmptest.CapRouter)
+	c.Port(1, "xe-1", "")
+	c.Port(2, "xe-2", "")
+	c.Remote(0, 1, 1, snmptest.Remote{ChassisSubtype: 4, Chassis: snmptest.MACBytes("02:00:00:00:00:0b"), PortSubtype: 5, Port: []byte("Ethernet2"), SysName: "b.lab", Caps: snmptest.CapBridge | snmptest.CapRouter, Mgmt: addrB})
+	c.Remote(0, 2, 4, snmptest.Remote{ChassisSubtype: 7, Chassis: []byte("e-chassis"), PortSubtype: 5, Port: []byte("eth0"), SysName: "e.lab", Caps: snmptest.CapStation})
+	agents[2].Set(c.Vars)
 
-	agents[3].silence()
+	agents[3].Silence()
 
-	return port, map[string]*agent{"a": agents[0], "b": agents[1], "c": agents[2], "d": agents[3]}
+	return port, map[string]*snmptest.Agent{"a": agents[0], "b": agents[1], "c": agents[2], "d": agents[3]}
 }
 
 type device struct {
@@ -178,7 +180,7 @@ func TestSNMPLLDPDiscovery(t *testing.T) {
 			Seeds:     []string{addrA},
 			Port:      port,
 			Version:   snmplldp.V2c,
-			Community: community,
+			Community: snmptest.Community,
 			Timeout:   300 * time.Millisecond,
 			HopLimit:  hops,
 			Source:    source,
@@ -189,18 +191,18 @@ func TestSNMPLLDPDiscovery(t *testing.T) {
 		cfg.Version = snmplldp.V3
 		cfg.Community = ""
 		cfg.USM = snmplldp.USM{
-			User:           v3User,
+			User:           snmptest.V3User,
 			AuthProtocol:   snmplldp.SHA,
-			AuthPassphrase: v3Auth,
+			AuthPassphrase: snmptest.V3Auth,
 			PrivProtocol:   snmplldp.AES,
-			PrivPassphrase: v3Priv,
+			PrivPassphrase: snmptest.V3Priv,
 		}
 		return cfg
 	}
 	counts := func() map[string]int64 {
 		m := map[string]int64{}
 		for k, a := range agents {
-			m[k] = a.requests.Load()
+			m[k] = a.Requests.Load()
 		}
 		return m
 	}
@@ -330,6 +332,25 @@ func TestSNMPLLDPDiscovery(t *testing.T) {
 		res, _ = discover(t, cfg)
 		if len(res.Fragment.Nodes) != 0 || len(res.Errors) != 1 {
 			t.Errorf("v3 with a wrong passphrase: %d nodes, errors %v; want no nodes and one error", len(res.Fragment.Nodes), res.Errors)
+		}
+	})
+
+	t.Run("progress counts the devices polled and waiting", func(t *testing.T) {
+		cfg := v2c(2)
+		var seen []discovery.Progress
+		cfg.Progress = func(p discovery.Progress) { seen = append(seen, p) }
+		discover(t, cfg)
+		if len(seen) < 2 || seen[0].Visited != 0 || seen[0].Total != 1 {
+			t.Fatalf("progress = %+v, want it to start at 0 of 1", seen)
+		}
+		for i := 1; i < len(seen); i++ {
+			if seen[i].Visited < seen[i-1].Visited || seen[i].Visited > seen[i].Total {
+				t.Errorf("progress %d = %+v after %+v", i, seen[i], seen[i-1])
+			}
+		}
+		last := seen[len(seen)-1]
+		if last.Visited != 4 || last.Total != 4 || len(last.Errors) != 1 || last.Errors[0].Address != addrD {
+			t.Errorf("last progress = %+v, want 4 of 4 visited and the error for %s", last, addrD)
 		}
 	})
 
