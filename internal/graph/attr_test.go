@@ -2,6 +2,7 @@ package graph
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -109,5 +110,32 @@ func TestIntendedObservedSeparate(t *testing.T) {
 	}
 	if _, ok := g.Attr("sw1", "planned", "mtu"); ok {
 		t.Error("value with an invalid state was stored")
+	}
+}
+
+func TestAttrsListsEveryValueInOrder(t *testing.T) {
+	t0 := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	g := New(anyTypes{})
+	g.now = func() time.Time { return t0 }
+	mustAddNode(t, g, Node{ID: "sw1", Layer: Physical})
+	for _, a := range []AttrValue{
+		{"serial", Observed, "S2", "collector:snmp"},
+		{"hostname", Observed, "sw1", "collector:snmp"},
+		{"serial", Intended, "S1", "importer:netplan"},
+	} {
+		if err := g.SetAttr("sw1", a.State, a.Name, a.Value, a.Source); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []NamedValue{
+		{"hostname", Observed, Value{"sw1", "collector:snmp", t0}},
+		{"serial", Intended, Value{"S1", "importer:netplan", t0}},
+		{"serial", Observed, Value{"S2", "collector:snmp", t0}},
+	}
+	if got := g.Attrs("sw1"); !slices.Equal(got, want) {
+		t.Errorf("Attrs(sw1) = %+v, want %+v", got, want)
+	}
+	if got := g.Attrs("nope"); len(got) != 0 {
+		t.Errorf("Attrs(nope) = %+v, want none", got)
 	}
 }

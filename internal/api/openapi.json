@@ -1,0 +1,894 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "netmap API",
+    "version": "1",
+    "description": "Reads and feeds netmap's multi-layer network graph. Every function of the web interface is available here. The API has no authentication: anyone who reaches the listen address can read and change the graph. Errors are JSON objects with an error message."
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "paths": {
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenAPI",
+        "summary": "This document.",
+        "responses": {
+          "200": {
+            "description": "The OpenAPI document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/types": {
+      "get": {
+        "operationId": "getTypes",
+        "summary": "Layers and the node and link types the graph accepts.",
+        "description": "Reflects the type folder as last reloaded.",
+        "responses": {
+          "200": {
+            "description": "Layers and types.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Types"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/importers": {
+      "get": {
+        "operationId": "getImporters",
+        "summary": "Importers that can read an input.",
+        "responses": {
+          "200": {
+            "description": "Registered importers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Importers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/graph": {
+      "get": {
+        "operationId": "getGraph",
+        "summary": "The whole graph.",
+        "responses": {
+          "200": {
+            "description": "All nodes and links with their values.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Graph"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nodes/{id}": {
+      "get": {
+        "operationId": "getNode",
+        "summary": "One node.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Node ID. Graph IDs may contain a slash, which must be sent percent-encoded as %2F.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The node.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Node"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No node has this ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/links/{id}": {
+      "get": {
+        "operationId": "getLink",
+        "summary": "One link.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Link ID. Graph IDs may contain a slash, which must be sent percent-encoded as %2F.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No link has this ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports": {
+      "post": {
+        "operationId": "postImport",
+        "summary": "Read an input and stage it as a pending import.",
+        "description": "Reads the request body as one input in the format the query parameter format names, or in the format detected when format is absent. The graph does not change: the response shows what confirming the import would change. The body may hold at most 8 MiB (8388608 bytes).",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "Name of the importer to read the input with (see GET /importers). Absent: the format is detected.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Source recorded with every imported value. Importers that cannot read a host name from the input, such as netplan and iproute2, use it as the host name, so pass for example netplan:web01. Absent: importer:<format>.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The raw input, such as a netplan file or the output of ip -j addr. At most 8 MiB.",
+          "content": {
+            "*/*": {
+              "schema": {
+                "type": "string",
+                "maxLength": 8388608
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The import is pending; its URL is in Location.",
+            "headers": {
+              "Location": {
+                "description": "URL of the pending import.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown format, an input no importer recognises, or an input that is not valid in its format.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Several importers recognise the input equally well; name one with format.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ambiguous"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 8 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The input cannot be merged into the graph, for example because an element matches several graph elements.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/{id}": {
+      "get": {
+        "operationId": "getImport",
+        "summary": "A pending import and its preview.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Pending import ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pending import.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No pending import has this ID; it may have been confirmed or discarded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "discardImport",
+        "summary": "Discard a pending import without changing the graph.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Pending import ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Discarded."
+          },
+          "404": {
+            "description": "No pending import has this ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports/{id}/confirm": {
+      "post": {
+        "operationId": "confirmImport",
+        "summary": "Apply a pending import to the graph exactly as its preview shows.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Pending import ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Applied; the import is no longer pending."
+          },
+          "404": {
+            "description": "No pending import has this ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The graph or the types changed since the preview, so nothing was applied and the import is no longer pending. Post the input again for a fresh preview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Applying failed part way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "What went wrong, for a person to read."
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Ambiguous": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "What went wrong, for a person to read."
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the importers that recognise the input equally well, sorted. Repeat the request with one of them as format."
+          }
+        },
+        "required": [
+          "error",
+          "candidates"
+        ]
+      },
+      "Layer": {
+        "type": "string",
+        "enum": [
+          "optical",
+          "physical",
+          "l2",
+          "l3",
+          "overlay",
+          "cloud"
+        ],
+        "description": "Network layer of a node or link."
+      },
+      "State": {
+        "type": "string",
+        "enum": [
+          "intended",
+          "observed"
+        ],
+        "description": "Whether a value is planned (intended) or found in the network (observed)."
+      },
+      "Action": {
+        "type": "string",
+        "enum": [
+          "add",
+          "change",
+          "change-source",
+          "remove"
+        ],
+        "description": "What applying an import does to an element, value or relation."
+      },
+      "Types": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "layers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Layer"
+            },
+            "description": "All layers, bottom to top."
+          },
+          "nodeTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Type"
+            },
+            "description": "Node types, sorted by name."
+          },
+          "linkTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Type"
+            },
+            "description": "Link types, sorted by name."
+          }
+        },
+        "required": [
+          "layers",
+          "nodeTypes",
+          "linkTypes"
+        ]
+      },
+      "Type": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "node",
+              "link"
+            ]
+          },
+          "layer": {
+            "$ref": "#/components/schemas/Layer"
+          },
+          "identity": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Identity keys in definition order, the first being the primary key. Each key lists the attributes whose values together identify an element of this type; an element carrying values for every attribute of any one key is identified by it."
+          },
+          "attributes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attribute"
+            },
+            "description": "Declared attributes in definition order."
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "layer",
+          "identity",
+          "attributes"
+        ]
+      },
+      "Attribute": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "string",
+              "integer",
+              "boolean",
+              "ip-address",
+              "ip-prefix",
+              "mac-address"
+            ]
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Every element of the type must carry the attribute."
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "type",
+          "required"
+        ]
+      },
+      "Importers": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "importers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Importer"
+            },
+            "description": "Registered importers, sorted by name."
+          }
+        },
+        "required": [
+          "importers"
+        ]
+      },
+      "Importer": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name to pass as format when posting an import."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "Graph": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Node"
+            },
+            "description": "Nodes, sorted by id."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            },
+            "description": "Links, sorted by id."
+          }
+        },
+        "required": [
+          "nodes",
+          "links"
+        ]
+      },
+      "Node": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "layer": {
+            "$ref": "#/components/schemas/Layer"
+          },
+          "attrs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttrValue"
+            },
+            "description": "Values, sorted by name and then state (intended first)."
+          },
+          "ridesOver": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "IDs of the elements this one rides over, sorted."
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "layer",
+          "attrs",
+          "ridesOver"
+        ]
+      },
+      "Link": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "layer": {
+            "$ref": "#/components/schemas/Layer"
+          },
+          "attrs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttrValue"
+            },
+            "description": "Values, sorted by name and then state (intended first)."
+          },
+          "ridesOver": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "IDs of the elements this one rides over, sorted."
+          },
+          "a": {
+            "type": "string",
+            "description": "ID of the node at one end."
+          },
+          "b": {
+            "type": "string",
+            "description": "ID of the node at the other end."
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "layer",
+          "attrs",
+          "ridesOver",
+          "a",
+          "b"
+        ]
+      },
+      "AttrValue": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "value": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "description": "Importer, collector or person that supplied the value, such as importer:netplan."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the graph stored the value."
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "value",
+          "source",
+          "at"
+        ]
+      },
+      "Import": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID of the pending import."
+          },
+          "importer": {
+            "type": "string",
+            "description": "Name of the importer that read the input."
+          },
+          "source": {
+            "type": "string",
+            "description": "Source recorded with every value of the import."
+          },
+          "preview": {
+            "$ref": "#/components/schemas/Preview"
+          }
+        },
+        "required": [
+          "id",
+          "importer",
+          "source",
+          "preview"
+        ]
+      },
+      "Preview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ElementPreview"
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ElementPreview"
+            }
+          },
+          "ridesOver": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RidesOverPreview"
+            }
+          }
+        },
+        "required": [
+          "nodes",
+          "links",
+          "ridesOver"
+        ],
+        "description": "What confirming the import would change. Elements are sorted by id; elements the import leaves unchanged are left out."
+      },
+      "ElementPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "id": {
+            "type": "string",
+            "description": "Graph ID of the element."
+          },
+          "from": {
+            "type": "string",
+            "description": "ID of the element in the imported input."
+          },
+          "type": {
+            "type": "string"
+          },
+          "layer": {
+            "$ref": "#/components/schemas/Layer"
+          },
+          "a": {
+            "type": "string",
+            "description": "Graph ID of a link's first end; absent for nodes."
+          },
+          "b": {
+            "type": "string",
+            "description": "Graph ID of a link's second end; absent for nodes."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValuePreview"
+            }
+          }
+        },
+        "required": [
+          "action",
+          "id",
+          "from",
+          "type",
+          "layer",
+          "values"
+        ]
+      },
+      "ValuePreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "old": {
+            "$ref": "#/components/schemas/SourcedValue",
+            "description": "Value the graph holds now; absent for add."
+          },
+          "new": {
+            "$ref": "#/components/schemas/SourcedValue",
+            "description": "Value the import sets."
+          }
+        },
+        "required": [
+          "action",
+          "name",
+          "state"
+        ]
+      },
+      "SourcedValue": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "source"
+        ]
+      },
+      "RidesOverPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "upper": {
+            "type": "string"
+          },
+          "lower": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "upper",
+          "lower"
+        ]
+      }
+    }
+  }
+}
